@@ -1,0 +1,4091 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PLASTIC ACES: 1:72 — Miniature Household Aerial Combat</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Black+Ops+One&family=Chakra+Petch:wght@500;600;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --tin-red: #c9342b;
+      --tin-gold: #e8b948;
+      --tin-cream: #f4eedc;
+      --tin-navy: #182636;
+      --tin-olive: #354733;
+    }
+    * { box-sizing: border-box; user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0d131a;
+      font-family: 'Inter', sans-serif;
+      color: #f4eedc;
+    }
+    #gameCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 1;
+    }
+    .font-boxart { font-family: 'Black Ops One', cursive; letter-spacing: 0.04em; }
+    .font-hud { font-family: 'Chakra Petch', sans-serif; }
+
+    /* Vintage 1950s Model Kit Box-Art Styling */
+    .kit-panel {
+      background: linear-gradient(155deg, rgba(25, 37, 50, 0.96), rgba(14, 21, 30, 0.97));
+      border: 3px solid #d4a743;
+      box-shadow:
+        0 18px 45px rgba(0, 0, 0, 0.7),
+        inset 0 0 0 2px rgba(244, 238, 220, 0.14),
+        inset 0 2px 18px rgba(232, 185, 72, 0.12);
+      position: relative;
+    }
+    .kit-panel::before, .kit-panel::after {
+      content: '';
+      position: absolute;
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: radial-gradient(circle at 30% 30%, #fff3c4, #8b691c);
+      box-shadow: 0 1px 2px rgba(0,0,0,0.8);
+    }
+    .kit-panel::before { top: 8px; left: 8px; }
+    .kit-panel::after { top: 8px; right: 8px; }
+
+    .kit-btn {
+      background: linear-gradient(180deg, #db4437 0%, #9f2219 100%);
+      border: 2px solid #f2c96b;
+      color: #fff9ea;
+      text-shadow: 0 2px 3px rgba(0,0,0,0.65);
+      box-shadow: 0 5px 0 #5b110c, 0 8px 16px rgba(0,0,0,0.45);
+      transition: transform 0.1s ease, box-shadow 0.1s ease, filter 0.15s ease;
+      cursor: pointer;
+    }
+    .kit-btn:hover { filter: brightness(1.1); }
+    .kit-btn:active {
+      transform: translateY(3px);
+      box-shadow: 0 2px 0 #5b110c, 0 4px 8px rgba(0,0,0,0.45);
+    }
+
+    .kit-btn-olive {
+      background: linear-gradient(180deg, #4b6944 0%, #2d4229 100%);
+      border: 2px solid #c9d99e;
+      box-shadow: 0 4px 0 #1a2617, 0 6px 14px rgba(0,0,0,0.4);
+    }
+    .kit-btn-olive:active {
+      transform: translateY(2px);
+      box-shadow: 0 2px 0 #1a2617;
+    }
+
+    .kit-btn-navy {
+      background: linear-gradient(180deg, #2b445e 0%, #19293b 100%);
+      border: 2px solid #7fa6cc;
+      box-shadow: 0 4px 0 #0d1722;
+    }
+
+    .card-selected {
+      border-color: #ffd45e !important;
+      background: linear-gradient(160deg, rgba(219, 68, 55, 0.25), rgba(232, 185, 72, 0.16)) !important;
+      box-shadow: 0 0 20px rgba(232, 185, 72, 0.35), inset 0 0 0 1px #ffd45e;
+    }
+
+    /* Custom Scrollbar */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: rgba(12, 18, 26, 0.7); border-radius: 6px; }
+    ::-webkit-scrollbar-thumb { background: #b88e35; border-radius: 6px; }
+
+    /* HUD Elements */
+    #hudLayer {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      pointer-events: none;
+    }
+    .hud-glass {
+      background: rgba(14, 22, 32, 0.72);
+      border: 1.5px solid rgba(232, 185, 72, 0.55);
+      backdrop-filter: blur(5px);
+      box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+    }
+    .pointer-auto { pointer-events: auto; }
+
+    @keyframes pulseGlow {
+      0%, 100% { opacity: 0.82; transform: scale(1); }
+      50% { opacity: 1; transform: scale(1.06); }
+    }
+    .pulse-glow { animation: pulseGlow 1.5s infinite ease-in-out; }
+  </style>
+</head>
+<body>
+  <!-- 3D WebGL Viewport -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- TACTICAL FLIGHT HUD -->
+  <div id="hudLayer" class="hidden font-hud">
+    <!-- Dynamic 2D Flight Reticles (Mouse Aim Circle, Nose Boresight, Lead Pip, Off-screen Arrows) -->
+    <svg id="reticleSvg" class="fixed inset-0 w-full h-full overflow-visible" style="pointer-events:none;">
+      <!-- Connecting line between Aim Director and Nose Boresight -->
+      <line id="aimConnector" x1="50%" y1="50%" x2="50%" y2="50%" stroke="rgba(255,235,160,0.35)" stroke-width="1.5" stroke-dasharray="4 4" />
+      <!-- Nose Boresight Crosshair -->
+      <g id="boresightGroup" transform="translate(500, 350)">
+        <circle cx="0" cy="0" r="4" fill="none" stroke="#6ef79c" stroke-width="1.8" />
+        <line x1="-15" y1="0" x2="-6" y2="0" stroke="#6ef79c" stroke-width="2" />
+        <line x1="6" y1="0" x2="15" y2="0" stroke="#6ef79c" stroke-width="2" />
+        <line x1="0" y1="-12" x2="0" y2="-6" stroke="#6ef79c" stroke-width="2" />
+      </g>
+      <!-- Virtual Instructor Mouse-Aim Circle -->
+      <g id="mouseAimGroup" transform="translate(500, 350)">
+        <circle cx="0" cy="0" r="21" fill="none" stroke="rgba(255, 224, 130, 0.9)" stroke-width="2" />
+        <circle cx="0" cy="0" r="2.2" fill="#ffe082" />
+      </g>
+      <!-- Hit Confirmation X Marker -->
+      <g id="hitMarkerGroup" transform="translate(500, 350)" opacity="0">
+        <line x1="-11" y1="-11" x2="-4" y2="-4" stroke="#ff5252" stroke-width="2.6" />
+        <line x1="11" y1="-11" x2="4" y2="-4" stroke="#ff5252" stroke-width="2.6" />
+        <line x1="-11" y1="11" x2="-4" y2="4" stroke="#ff5252" stroke-width="2.6" />
+        <line x1="11" y1="11" x2="4" y2="4" stroke="#ff5252" stroke-width="2.6" />
+      </g>
+      <!-- Target Box & Deflection Lead Indicator -->
+      <g id="targetBoxGroup" opacity="0">
+        <rect x="-18" y="-18" width="36" height="36" rx="4" fill="none" stroke="#ff5e57" stroke-width="1.8" stroke-dasharray="7 4" />
+        <text id="targetLabel" x="0" y="-24" text-anchor="middle" fill="#ffd699" font-size="11" font-weight="700">BOGEY</text>
+      </g>
+      <g id="leadPipGroup" opacity="0">
+        <circle cx="0" cy="0" r="7" fill="none" stroke="#ff3b30" stroke-width="2" />
+        <circle cx="0" cy="0" r="2" fill="#ff9f43" />
+      </g>
+      <line id="leadLine" x1="0" y1="0" x2="0" y2="0" stroke="rgba(255,94,87,0.45)" stroke-width="1.2" opacity="0" />
+      <!-- Off-Screen Enemy Edge Pointers -->
+      <g id="edgeArrowsGroup"></g>
+    </svg>
+
+    <!-- TOP BAR: Room Zone, Mission Status, Boss Bar & Quick Controls -->
+    <div class="fixed top-3 left-3 right-3 flex items-start justify-between gap-3">
+      <!-- Mission Checklist -->
+      <div class="hud-glass rounded-xl px-4 py-2.5 min-w-[260px] max-w-[350px]">
+        <div class="flex items-center justify-between gap-2 border-b border-amber-400/30 pb-1 mb-1.5">
+          <span id="hudMissionTitle" class="text-xs font-bold uppercase tracking-wider text-amber-300">MISSION 1: WET PAINT</span>
+          <span id="hudTimerBadge" class="hidden text-xs font-bold px-2 py-0.5 rounded bg-red-600/80 text-white">LAP 1/4</span>
+        </div>
+        <div id="hudObjectivesList" class="space-y-1 text-xs text-amber-50/95"></div>
+      </div>
+
+      <!-- Center Zone Banner & Boss Bar -->
+      <div class="flex flex-col items-center gap-1.5">
+        <div class="hud-glass rounded-full px-5 py-1.5 flex items-center gap-3">
+          <span class="text-[11px] uppercase tracking-widest text-amber-300/80">SECTOR</span>
+          <span id="hudRoomBanner" class="text-sm font-bold tracking-wider text-white">ATTIC HOBBY ROOM</span>
+          <span id="hudWindBadge" class="hidden text-[11px] px-2 py-0.5 rounded-full bg-sky-500/30 border border-sky-300/40 text-sky-200">WIND E 6kt</span>
+        </div>
+
+        <!-- Pointer Lock / Steering Mode Pill -->
+        <div class="flex items-center gap-2 pointer-auto">
+          <button id="btnPointerLock" class="px-3 py-0.5 rounded-full text-[11px] bg-amber-500/20 hover:bg-amber-500/35 border border-amber-300/40 text-amber-200 transition">
+            STEER: VIRTUAL CURSOR (CLICK OR [M] FOR MOUSE LOCK)
+          </button>
+          <button id="btnMuteHud" class="px-2.5 py-0.5 rounded-full text-[11px] bg-slate-800/80 hover:bg-slate-700 border border-amber-300/35 text-amber-200">
+            SFX: ON
+          </button>
+          <button id="btnPauseHud" class="px-2.5 py-0.5 rounded-full text-[11px] bg-slate-800/80 hover:bg-slate-700 border border-amber-300/35 text-amber-200">
+            [P] PAUSE / MAP
+          </button>
+        </div>
+
+        <!-- Boss Health Bar (Level 6) -->
+        <div id="bossHudBar" class="hidden hud-glass rounded-xl px-4 py-2 w-[360px] border-red-500/70">
+          <div class="flex justify-between text-xs font-bold text-red-300 mb-1">
+            <span>KITBASH BOSS: "DER KLEBER-KÖNIG"</span>
+            <span id="bossHpText">100%</span>
+          </div>
+          <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden border border-red-400/40">
+            <div id="bossHpFill" class="h-full bg-gradient-to-r from-red-600 via-orange-500 to-amber-300 transition-all duration-150" style="width:100%"></div>
+          </div>
+        </div>
+
+        <!-- Escort Truck Integrity Bar (Level 2) -->
+        <div id="escortHudBar" class="hidden hud-glass rounded-xl px-4 py-1.5 w-[320px] border-emerald-400/60">
+          <div class="flex justify-between text-xs font-bold text-emerald-300 mb-1">
+            <span>CLOCKWORK SUPPLY CONVOY</span>
+            <span id="escortHpText">100%</span>
+          </div>
+          <div class="w-full h-2 bg-slate-900 rounded-full overflow-hidden">
+            <div id="escortHpFill" class="h-full bg-emerald-400 transition-all" style="width:100%"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Top-Right Live 2D House & Garden Minimap -->
+      <div class="hud-glass rounded-xl p-2 flex flex-col items-center">
+        <div class="flex items-center justify-between w-full px-1 mb-1 text-[10px] text-amber-200/90 font-bold">
+          <span id="minimapFloorLabel">UPPER FLOOR</span>
+          <span>1:72 RADAR</span>
+        </div>
+        <canvas id="minimapCanvas" width="176" height="148" class="rounded-lg border border-amber-400/30 bg-slate-950/90"></canvas>
+      </div>
+    </div>
+
+    <!-- PILOT RADIO CHATTER CALLOUT -->
+    <div id="radioChatterBox" class="fixed top-28 left-1/2 -translate-x-1/2 transition-opacity duration-300 opacity-0">
+      <div class="hud-glass rounded-xl px-4 py-2 border-amber-300/70 flex items-center gap-3 max-w-lg">
+        <div id="radioSpeakerBadge" class="px-2 py-1 rounded bg-amber-500/25 border border-amber-300/50 text-[11px] font-bold text-amber-300 whitespace-nowrap">
+          RED LEADER
+        </div>
+        <p id="radioMessageText" class="text-xs font-semibold text-amber-50">Tally-ho! Watch the ceiling rafters on climb-out!</p>
+      </div>
+    </div>
+
+    <!-- WORKBENCH LANDING / REARM PROMPT -->
+    <div id="workbenchPrompt" class="hidden fixed bottom-32 left-1/2 -translate-x-1/2 pointer-auto">
+      <div class="hud-glass rounded-xl px-5 py-2.5 border-emerald-400 bg-emerald-950/85 flex items-center gap-4 pulse-glow">
+        <div>
+          <div class="text-xs font-bold text-emerald-300 uppercase">Allied Hobby Workbench Pad</div>
+          <div class="text-[11px] text-emerald-100">Polystyrene mended & ordnance restocked! Press <span class="px-1.5 py-0.5 rounded bg-emerald-700 font-bold">[R]</span> to swap 1:72 Airframe</div>
+        </div>
+        <button id="btnSwapAirframeHud" class="kit-btn kit-btn-olive px-3 py-1.5 rounded-lg text-xs font-bold">SWAP PLANE [R]</button>
+      </div>
+    </div>
+
+    <!-- BOTTOM BAR: Flight Gauges, Paper-Doll Damage & Weapons Arsenal -->
+    <div class="fixed bottom-3 left-3 right-3 flex items-end justify-between gap-3">
+      <!-- Left: Throttle, Speed, Boost, Altitude & Airframe Paper-Doll -->
+      <div class="hud-glass rounded-xl p-3 flex items-center gap-4">
+        <!-- Paper-Doll Polystyrene Structural Integrity -->
+        <div class="flex flex-col items-center">
+          <svg width="76" height="72" viewBox="0 0 80 76">
+            <!-- Left Wing -->
+            <polygon id="dollLeftWing" points="8,34 35,28 35,43 8,41" fill="#4ade80" stroke="#0f172a" stroke-width="1.5" />
+            <!-- Right Wing -->
+            <polygon id="dollRightWing" points="72,34 45,28 45,43 72,41" fill="#4ade80" stroke="#0f172a" stroke-width="1.5" />
+            <!-- Tailplane -->
+            <polygon id="dollTail" points="25,62 55,62 50,69 30,69" fill="#4ade80" stroke="#0f172a" stroke-width="1.5" />
+            <!-- Fuselage -->
+            <path id="dollFuselage" d="M40,8 L46,24 L44,66 L36,66 L34,24 Z" fill="#4ade80" stroke="#0f172a" stroke-width="1.5" />
+            <!-- Prop spinner -->
+            <circle cx="40" cy="7" r="3" fill="#fde047" />
+          </svg>
+          <div class="text-[10px] font-bold text-amber-200/90 tracking-wider">HULL <span id="hudHpPct">100%</span></div>
+        </div>
+
+        <!-- Flight Bars -->
+        <div class="space-y-1.5 min-w-[175px]">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-amber-200/80 font-semibold">THROTTLE</span>
+            <span id="hudSpeedText" class="font-bold text-white">185 MPH (SCALE)</span>
+          </div>
+          <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden border border-amber-200/25">
+            <div id="hudThrottleFill" class="h-full bg-gradient-to-r from-emerald-500 to-amber-300 transition-all duration-75" style="width:65%"></div>
+          </div>
+
+          <div class="flex items-center justify-between text-xs pt-0.5">
+            <span class="text-sky-300 font-semibold">OVERDRIVE [SHIFT]</span>
+            <span id="hudAltText" class="text-[11px] text-amber-100/80">ALT 14.2m</span>
+          </div>
+          <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden border border-sky-300/25">
+            <div id="hudBoostFill" class="h-full bg-gradient-to-r from-sky-500 to-cyan-300 transition-all duration-75" style="width:100%"></div>
+          </div>
+
+          <div class="flex items-center justify-between text-[11px] text-amber-200/90 pt-0.5">
+            <span id="hudPlaneName">MK.IX SPITFIRE</span>
+            <span id="hudLivesText" class="text-amber-300 font-bold">SPARES: 3</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center Controls Hint Strip -->
+      <div class="hidden xl:flex hud-glass rounded-xl px-4 py-2 text-[11px] text-amber-100/85 gap-4">
+        <span><b class="text-amber-300">MOUSE</b> Aim</span>
+        <span><b class="text-amber-300">W/S</b> Throttle/Flaps</span>
+        <span><b class="text-amber-300">A/D</b> Roll</span>
+        <span><b class="text-amber-300">LMB/SPACE</b> Pin-Guns</span>
+        <span><b class="text-amber-300">RMB/F</b> Ordnance</span>
+        <span><b class="text-amber-300">1-4</b> Weapon</span>
+        <span><b class="text-amber-300">T</b> Target</span>
+        <span><b class="text-amber-300">C / V</b> Cam / Rear</span>
+      </div>
+
+      <!-- Right: Primary Pin-Gun Sprue Tier & 4 Secondary Weapons -->
+      <div class="hud-glass rounded-xl p-3 min-w-[305px]">
+        <div class="flex items-center justify-between border-b border-amber-300/25 pb-1.5 mb-2">
+          <div>
+            <span class="text-[10px] uppercase tracking-wider text-amber-300 block">PRIMARY PIN-GUNS</span>
+            <span id="hudGunName" class="text-xs font-bold text-white">TWIN PIN-MG</span>
+          </div>
+          <div class="flex items-center gap-1">
+            <span class="text-[10px] text-amber-200 mr-1">SPRUE TIER</span>
+            <span id="spruePip1" class="w-3.5 h-3.5 rounded-sm bg-amber-400 border border-white/60 inline-block"></span>
+            <span id="spruePip2" class="w-3.5 h-3.5 rounded-sm bg-slate-700 border border-white/25 inline-block"></span>
+            <span id="spruePip3" class="w-3.5 h-3.5 rounded-sm bg-slate-700 border border-white/25 inline-block"></span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-4 gap-1.5 pointer-auto" id="hudWeaponSlots">
+          <button data-wep="0" class="wep-slot rounded-lg p-1.5 border border-amber-400 bg-amber-500/25 text-left transition">
+            <div class="text-[10px] font-bold text-amber-300">[1] ROCKET</div>
+            <div id="ammo0" class="text-xs font-bold text-white">12</div>
+          </button>
+          <button data-wep="1" class="wep-slot rounded-lg p-1.5 border border-slate-600 bg-slate-900/70 text-left transition">
+            <div class="text-[10px] font-bold text-cyan-300">[2] GLUE</div>
+            <div id="ammo1" class="text-xs font-bold text-white">8</div>
+          </button>
+          <button data-wep="2" class="wep-slot rounded-lg p-1.5 border border-slate-600 bg-slate-900/70 text-left transition">
+            <div class="text-[10px] font-bold text-emerald-300">[3] MARBLE</div>
+            <div id="ammo2" class="text-xs font-bold text-white">10</div>
+          </button>
+          <button data-wep="3" class="wep-slot rounded-lg p-1.5 border border-slate-600 bg-slate-900/70 text-left transition">
+            <div class="text-[10px] font-bold text-rose-300">[4] SEEKER</div>
+            <div id="ammo3" class="text-xs font-bold text-white">6</div>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN MENU & 1954 HANGAR SCREEN -->
+  <div id="menuOverlay" class="fixed inset-0 z-20 flex items-center justify-center p-3 sm:p-6 bg-slate-950/55 backdrop-blur-[2px] overflow-y-auto">
+    <div class="kit-panel rounded-2xl w-full max-w-6xl p-4 sm:p-6 my-auto max-h-[95vh] overflow-y-auto">
+      <!-- Box-Art Header Strip -->
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b-2 border-amber-400/40 pb-4 mb-4">
+        <div class="flex items-center gap-4">
+          <!-- RAF Style Kit Roundel Emblem -->
+          <div class="w-14 h-14 rounded-full bg-blue-900 border-4 border-amber-300 flex items-center justify-center shrink-0 shadow-lg">
+            <div class="w-8 h-8 rounded-full bg-white flex items-center justify-center">
+              <div class="w-4 h-4 rounded-full bg-red-600"></div>
+            </div>
+          </div>
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest rounded bg-red-700 text-amber-100 border border-amber-300/60">1954 SNAP-TOGETHER SERIES</span>
+              <span id="decalCounterBadge" class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded bg-amber-500/20 text-amber-300 border border-amber-400/40">DECALS: 0 / 15</span>
+            </div>
+            <h1 class="font-boxart text-3xl sm:text-4xl text-amber-300 tracking-wide drop-shadow">PLASTIC ACES <span class="text-red-400">1:72</span></h1>
+            <p class="text-xs text-amber-100/80">Miniature Polystyrene Warbirds Dogfighting Across a Giant 1950s House & Backyard Garden</p>
+          </div>
+        </div>
+
+        <!-- Mode Tabs -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="tabCampaign" class="kit-btn px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider">6-Level Campaign</button>
+          <button id="tabFreeplay" class="kit-btn kit-btn-navy px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider">Open House Free Play</button>
+          <button id="btnControlsModal" class="kit-btn kit-btn-olive px-3.5 py-2 rounded-xl text-xs font-bold uppercase">Flight Manual</button>
+        </div>
+      </div>
+
+      <!-- Main Grid: Left (Airframe & Paint Scheme Hangar) | Right (Campaign Missions OR Free Play Sandbox) -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- LEFT COLUMN: 1:72 Airframe & Livery Selection -->
+        <div class="lg:col-span-5 space-y-4">
+          <div class="bg-slate-900/75 rounded-xl p-3.5 border border-amber-400/30">
+            <h2 class="font-hud text-sm font-bold uppercase tracking-wider text-amber-300 mb-2.5 flex items-center justify-between">
+              <span>1. Select 1:72 Kit Airframe</span>
+              <span class="text-[11px] text-amber-200/70">SWAPPABLE AT WORKBENCH</span>
+            </h2>
+            <div id="airframeCards" class="space-y-2"></div>
+          </div>
+
+          <!-- Paint Scheme Livery Selector -->
+          <div class="bg-slate-900/75 rounded-xl p-3.5 border border-amber-400/30">
+            <div class="flex items-center justify-between mb-2">
+              <h2 class="font-hud text-sm font-bold uppercase tracking-wider text-amber-300">2. Enamel Paint Livery</h2>
+              <span class="text-[10px] text-amber-200/75">FIND DECALS TO UNLOCK ALL</span>
+            </div>
+            <div id="liveryGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
+          </div>
+        </div>
+
+        <!-- RIGHT COLUMN: Campaign Missions OR Free Play Config -->
+        <div class="lg:col-span-7">
+          <!-- CAMPAIGN PANEL -->
+          <div id="panelCampaign" class="bg-slate-900/75 rounded-xl p-4 border border-amber-400/30 h-full flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-3">
+                <h2 class="font-hud text-sm font-bold uppercase tracking-wider text-amber-300">3. Select Household Operation</h2>
+                <span id="campaignStarsTotal" class="text-xs font-bold text-amber-200">STARS: 0 / 18 ★</span>
+              </div>
+              <div id="missionCardsGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5"></div>
+            </div>
+
+            <!-- Selected Mission Briefing Footer -->
+            <div class="mt-4 pt-3 border-t border-amber-400/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div id="briefingHeader" class="font-hud text-sm font-bold text-amber-300">LEVEL 1: WET PAINT (ATTIC & HALL)</div>
+                <p id="briefingDesc" class="text-xs text-amber-100/85 mt-0.5">Test your freshly glued wings through 5 hobby calibration rings, shatter 5 balsa drones, and repel 2 Axis scouts climbing the stairs.</p>
+              </div>
+              <button id="btnLaunchCampaign" class="kit-btn px-6 py-3 rounded-xl font-boxart text-base tracking-wider shrink-0">
+                SCRAMBLE!
+              </button>
+            </div>
+          </div>
+
+          <!-- FREE PLAY SANDBOX PANEL -->
+          <div id="panelFreeplay" class="hidden bg-slate-900/75 rounded-xl p-4 border border-amber-400/30 h-full flex flex-col justify-between">
+            <div class="space-y-4">
+              <div>
+                <h2 class="font-hud text-sm font-bold uppercase tracking-wider text-amber-300 mb-1">3. Open House & Garden Sandbox</h2>
+                <p class="text-xs text-amber-100/80">Every room, stairwell, doorway, and the backyard kitchen window are wide open. Explore peacefully or configure a full multi-room miniature war!</p>
+              </div>
+
+              <!-- Sub-mode selector -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div id="fpCardExplore" class="rounded-xl p-3 border-2 border-amber-400/40 bg-slate-800/70 cursor-pointer transition card-selected">
+                  <div class="font-hud text-xs font-bold text-emerald-300 uppercase">Exploration & Stunt Course</div>
+                  <p class="text-[11px] text-amber-100/85 mt-1">No hostile spawns. Hunt 15 hidden Paint Scheme Decals, fly the 12-Ring House Stunt Time-Trial, and shoot wall switches to toggle the train, fan, kettle, fireplace & sprinklers!</p>
+                </div>
+                <div id="fpCardSkirmish" class="rounded-xl p-3 border-2 border-amber-400/30 bg-slate-800/70 cursor-pointer transition">
+                  <div class="font-hud text-xs font-bold text-rose-300 uppercase">Dynamic Skirmish Sandbox</div>
+                  <p class="text-[11px] text-amber-100/85 mt-1">Continuous multi-room dogfights from the Attic Workbench to the Garden Greenhouse with customizable Allied Wingmen, Rival Squadrons, and Flak.</p>
+                </div>
+              </div>
+
+              <!-- Skirmish Sliders -->
+              <div id="skirmishSettingsBox" class="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-950/60 p-3.5 rounded-xl border border-amber-300/20 opacity-50 pointer-events-none">
+                <div>
+                  <label class="flex justify-between text-xs font-bold text-amber-200 mb-1">
+                    <span>Allied Wingmen</span><span id="lblWingmen">2 Planes</span>
+                  </label>
+                  <input id="rngWingmen" type="range" min="0" max="4" value="2" class="w-full accent-amber-400" />
+                </div>
+                <div>
+                  <label class="flex justify-between text-xs font-bold text-amber-200 mb-1">
+                    <span>Rival Squadron Size</span><span id="lblEnemies">4 Planes</span>
+                  </label>
+                  <input id="rngEnemies" type="range" min="1" max="6" value="4" class="w-full accent-red-500" />
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-amber-200 mb-1">Opponent AI Skill</label>
+                  <select id="selAiSkill" class="w-full rounded-lg bg-slate-800 border border-amber-400/40 px-2.5 py-1.5 text-xs text-white">
+                    <option value="0">Cadet (Wide Readable Turns)</option>
+                    <option value="1" selected>Veteran (Balanced Lead-Pursuit)</option>
+                    <option value="2">Household Ace (Aggressive Corkscrews)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-xs font-bold text-amber-200 mb-1">Ground AA & Flak Train</label>
+                  <select id="selGroundAA" class="w-full rounded-lg bg-slate-800 border border-amber-400/40 px-2.5 py-1.5 text-xs text-white">
+                    <option value="1" selected>Active (Gnomes, Train Flak & Turrets)</option>
+                    <option value="0">Disabled (Pure Air-to-Air Dogfight)</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Starting Spawn Room -->
+              <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950/50 p-3 rounded-xl border border-amber-300/20">
+                <span class="text-xs font-bold text-amber-200">Takeoff Location:</span>
+                <select id="selSpawnZone" class="rounded-lg bg-slate-800 border border-amber-400/40 px-3 py-1.5 text-xs text-white">
+                  <option value="attic">Attic Hobby Workbench (Upper Floor)</option>
+                  <option value="bedroom">Kid's Bedroom Top Bunk (Upper Floor)</option>
+                  <option value="living">Living Room Train Rug (Ground Floor)</option>
+                  <option value="kitchen">Dining Room & Kitchen Table (Ground Floor)</option>
+                  <option value="garden">Backyard Garden & Glasshouse (Outdoors)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="mt-4 pt-3 border-t border-amber-400/25 flex items-center justify-between">
+              <span class="text-xs text-amber-200/80">Tip: Shoot red interactive switches in each room to trigger household gadgets!</span>
+              <button id="btnLaunchFreeplay" class="kit-btn px-6 py-3 rounded-xl font-boxart text-base tracking-wider">
+                TAKE OFF!
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PAUSE / FLIGHT MANUAL / HOUSE MAP MODAL -->
+  <div id="pauseModal" class="hidden fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm">
+    <div class="kit-panel rounded-2xl w-full max-w-3xl p-5 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-center justify-between border-b border-amber-400/40 pb-3 mb-4">
+        <h2 id="pauseModalTitle" class="font-boxart text-2xl text-amber-300">FLIGHT MANUAL & HOUSE TACTICAL MAP</h2>
+        <button id="btnCloseModal" class="kit-btn kit-btn-olive px-4 py-1.5 rounded-lg text-xs font-bold">RESUME [P]</button>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+        <div class="bg-slate-900/80 rounded-xl p-3.5 border border-amber-400/30 space-y-2">
+          <h3 class="font-hud font-bold text-amber-300 uppercase text-sm">PC Keyboard & Mouse Controls</h3>
+          <div class="grid grid-cols-2 gap-y-1.5 text-amber-100">
+            <span class="text-amber-300 font-bold">Mouse Move</span><span>Virtual Instructor Nose Aim</span>
+            <span class="text-amber-300 font-bold">M or Tab</span><span>Toggle Pointer-Lock Steering</span>
+            <span class="text-amber-300 font-bold">W / S</span><span>Throttle Up / Down + Flaps</span>
+            <span class="text-amber-300 font-bold">A / D</span><span>Knife-Edge Aileron Roll</span>
+            <span class="text-amber-300 font-bold">Q / E</span><span>Rudder Yaw Fine Aim</span>
+            <span class="text-amber-300 font-bold">Left Shift</span><span>Overdrive Engine Boost</span>
+            <span class="text-amber-300 font-bold">Left Click / Space</span><span>Fire Primary Pin-Guns</span>
+            <span class="text-amber-300 font-bold">Right Click / F</span><span>Fire Secondary Ordnance</span>
+            <span class="text-amber-300 font-bold">1-4 / Wheel</span><span>Select Secondary Weapon</span>
+            <span class="text-amber-300 font-bold">T</span><span>Lock Nearest Enemy / Objective</span>
+            <span class="text-amber-300 font-bold">C / Hold V</span><span>Cycle Camera / Look Behind</span>
+            <span class="text-amber-300 font-bold">R (At Workbench)</span><span>Swap 1:72 Airframe & Repair</span>
+          </div>
+        </div>
+
+        <div class="bg-slate-900/80 rounded-xl p-3.5 border border-amber-400/30 space-y-2">
+          <h3 class="font-hud font-bold text-amber-300 uppercase text-sm">1954 House Transit & Secrets</h3>
+          <ul class="space-y-1.5 text-amber-100/90 list-disc pl-4">
+            <li><b class="text-emerald-300">Upper Floor:</b> Attic Hobby Workbench connects east into the Kid's Bedroom doorway, and south down the open Stairwell Shaft.</li>
+            <li><b class="text-amber-300">Ground Floor:</b> Stairwell exits into the Living Room (Model Train & Fireplace Thermal). Fly east through the wide archway into the Dining Room & Kitchen.</li>
+            <li><b class="text-sky-300">Outdoors:</b> Fly straight east through the glowing open <b>Kitchen Window</b> into the Backyard Garden & Shatterable Glasshouse!</li>
+            <li><b class="text-rose-300">Gadget Switches:</b> Shoot glowing red wall switches to stop the Bedroom Ceiling Fan or toggle gadgets in Free Play.</li>
+            <li><b class="text-cyan-300">Pickups:</b> Cyan <b>Glue Tubes</b> mend damaged wings; Golden <b>Tech Sprues</b> upgrade weapons to Tier III.</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Airframe Quick-Swap Strip when paused or on workbench -->
+      <div id="workbenchSwapSection" class="hidden mt-4 bg-emerald-950/70 rounded-xl p-3.5 border border-emerald-400/60">
+        <div class="font-hud text-xs font-bold text-emerald-300 uppercase mb-2">Allied Workbench Hangar — Instant Airframe Swap</div>
+        <div class="grid grid-cols-3 gap-2" id="workbenchSwapButtons"></div>
+      </div>
+
+      <div id="pauseActionRow" class="hidden mt-4 pt-3 border-t border-amber-400/30 flex justify-between">
+        <button id="btnRestartMission" class="kit-btn kit-btn-navy px-4 py-2 rounded-xl text-xs font-bold">RESTART SORTIE</button>
+        <button id="btnAbortToMenu" class="kit-btn px-5 py-2 rounded-xl text-xs font-bold">RETURN TO HANGAR MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MISSION OUTCOME (VICTORY / DEFEAT) OVERLAY -->
+  <div id="outcomeModal" class="hidden fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+    <div class="kit-panel rounded-2xl w-full max-w-lg p-6 text-center space-y-4">
+      <div id="outcomeBadge" class="inline-block px-3 py-1 rounded-full text-xs font-bold uppercase tracking-widest bg-amber-500/20 text-amber-300 border border-amber-400/50">
+        SORTIE DEBRIEF
+      </div>
+      <h2 id="outcomeTitle" class="font-boxart text-3xl text-amber-300">MISSION ACCOMPLISHED!</h2>
+      <div id="outcomeStars" class="text-3xl text-amber-400 tracking-widest">★★★</div>
+      <p id="outcomeSummary" class="text-sm text-amber-100/90"></p>
+      <div id="outcomeStats" class="grid grid-cols-3 gap-2 bg-slate-900/80 p-3 rounded-xl border border-amber-400/25 text-xs"></div>
+      <div class="flex flex-wrap items-center justify-center gap-3 pt-2">
+        <button id="btnOutcomeMenu" class="kit-btn kit-btn-navy px-5 py-2.5 rounded-xl text-xs font-bold uppercase">Hangar Menu</button>
+        <button id="btnOutcomeRetry" class="kit-btn kit-btn-olive px-5 py-2.5 rounded-xl text-xs font-bold uppercase">Fly Again</button>
+        <button id="btnOutcomeNext" class="kit-btn px-6 py-2.5 rounded-xl font-boxart text-sm tracking-wider">NEXT MISSION</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  (() => {
+    'use strict';
+
+    /* =========================================================================
+       1. CONFIGURATION, AIRFRAMES, LIVERIES & CAMPAIGN DEFINITIONS
+       ========================================================================= */
+    const AIRFRAMES = [
+      {
+        id: 'spitfire',
+        name: 'Mk.IX Spitfire',
+        subtitle: 'Dart Interceptor',
+        desc: 'Razor-sharp indoor turn rate & high-velocity Pin-Guns for stairwell dogfights.',
+        maxSpeed: 54,
+        minSpeed: 17,
+        turnRate: 2.65,
+        rollRate: 3.9,
+        maxHp: 100,
+        boostCap: 100,
+        twinProp: false,
+        ammo: [12, 6, 10, 6]
+      },
+      {
+        id: 'mustang',
+        name: 'P-51D Mustang',
+        subtitle: 'All-Rounder Ace',
+        desc: 'Superior top speed, deep Overdrive Boost tank, and extra Firecracker Rocket pods.',
+        maxSpeed: 60,
+        minSpeed: 18,
+        turnRate: 2.32,
+        rollRate: 3.6,
+        maxHp: 120,
+        boostCap: 130,
+        twinProp: false,
+        ammo: [18, 8, 12, 8]
+      },
+      {
+        id: 'mosquito',
+        name: 'DH.98 Mosquito',
+        subtitle: 'Twin-Prop Heavy',
+        desc: 'Twin-engine polystyrene durability with heavy Cement Bombs & Bottle-Rocket Seekers.',
+        maxSpeed: 56,
+        minSpeed: 18,
+        turnRate: 2.05,
+        rollRate: 3.1,
+        maxHp: 155,
+        boostCap: 115,
+        twinProp: true,
+        ammo: [16, 14, 14, 12]
+      }
+    ];
+
+    const LIVERIES = [
+      { id: 'raf', name: 'RAF Camo', primary: 0x4b6344, secondary: 0x6c5843, belly: 0x9ab0b8, nose: 0xe6c245, reqDecals: 0 },
+      { id: 'stripes', name: 'Invasion 44', primary: 0x36536e, secondary: 0xf2efe4, belly: 0xcfd8dc, nose: 0xd63a2f, reqDecals: 0 },
+      { id: 'chrome', name: 'Silver Mustang', primary: 0xc4ccd4, secondary: 0x2b4c7e, belly: 0xdbe2e8, nose: 0xd93829, reqDecals: 2, metal: 0.72 },
+      { id: 'baron', name: 'Crimson Polystyrene', primary: 0xb82525, secondary: 0x222222, belly: 0x8f1d1d, nose: 0xf5d442, reqDecals: 5 },
+      { id: 'night', name: 'Night Intruder', primary: 0x1e2430, secondary: 0x3b4454, belly: 0x12161f, nose: 0xe04f3e, reqDecals: 8 },
+      { id: 'gold', name: 'Golden Sprue', primary: 0xd9a436, secondary: 0x7d5814, belly: 0xf2d179, nose: 0xffffff, reqDecals: 12, metal: 0.65 }
+    ];
+
+    const MISSIONS = [
+      {
+        id: 1,
+        title: 'Wet Paint',
+        zones: 'Attic & Upper Hall',
+        spawn: 'attic',
+        brief: 'Fly through 5 hobby calibration rings, shatter 5 hanging balsa target drones, and defeat 2 enemy Cadet scouts climbing the stairwell.',
+      },
+      {
+        id: 2,
+        title: 'Tea-Time Ambush',
+        zones: 'Dining Room & Kitchen',
+        spawn: 'kitchen',
+        brief: 'Escort the allied Clockwork Supply Truck across the giant oak dining table while shooting down enemy dive-bombers. Shatter vases for Tech Sprues!',
+      },
+      {
+        id: 3,
+        title: 'Stairwell Superiority',
+        zones: 'Stairwell & Kid\'s Bedroom',
+        spawn: 'attic',
+        brief: 'Destroy 3 toy-block Radar Stations and defeat the Top-Bunk Ace Patrol. Watch the spinning 4-blade ceiling fan—or shoot its red wall dimmer switch!',
+      },
+      {
+        id: 4,
+        title: 'Express Derailment',
+        zones: 'Living Room & Foyer',
+        spawn: 'living',
+        brief: 'Bomb or strafe all 4 armored flak cars on the orbiting HO-Scale Model Train before it finishes 4 carpet laps! Ride the fireplace thermal for boost.',
+      },
+      {
+        id: 5,
+        title: 'Operation Glasshouse',
+        zones: 'Kitchen Window & Backyard Garden',
+        spawn: 'kitchenWindow',
+        brief: 'Fly out the open Kitchen Window into the garden, dodge lawn sprinkler jets, shatter greenhouse panels, and destroy 4 AA Garden-Gnome flak batteries.',
+      },
+      {
+        id: 6,
+        title: 'Total Household War',
+        zones: 'Full House & Backyard Garden',
+        spawn: 'attic',
+        brief: 'Destroy 3 Rival Patio Supply Crates outdoors, defend your Attic Workbench, and defeat the giant twin-boom flying-wing boss "Der Kleber-König"!',
+      }
+    ];
+
+    /* =========================================================================
+       2. PERSISTENT SAVE STATE (LOCALSTORAGE)
+       ========================================================================= */
+    const SAVE_KEY = 'plastic_aces_172_save_v1';
+    let saveData = {
+      stars: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 },
+      decalsFound: [],
+      selectedAirframe: 0,
+      selectedLivery: 0
+    };
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        saveData = { ...saveData, ...parsed, stars: { ...saveData.stars, ...(parsed.stars || {}) } };
+      }
+    } catch (e) { /* ignore storage restrictions */ }
+
+    function persistSave() {
+      try { localStorage.setItem(SAVE_KEY, JSON.stringify(saveData)); } catch (e) {}
+    }
+
+    /* =========================================================================
+       3. PROCEDURAL WEB AUDIO SYNTHESIZER (NO EXTERNAL AUDIO FILES)
+       ========================================================================= */
+    class SoundEngine {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+        this.engineOsc = null;
+        this.engineSub = null;
+        this.engineGain = null;
+        this.noiseBuffer = null;
+        this.running = false;
+      }
+
+      init() {
+        if (this.ctx) {
+          if (this.ctx.state === 'suspended') this.ctx.resume();
+          return;
+        }
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        this.ctx = new AudioCtx();
+
+        // Create white noise buffer for explosions, steam, gun snaps & glass shatter
+        const sr = this.ctx.sampleRate;
+        this.noiseBuffer = this.ctx.createBuffer(1, sr * 1.5, sr);
+        const data = this.noiseBuffer.getChannelData(0);
+        for (let i = 0; i < data.length; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+
+        // Continuous miniature piston engine buzz
+        this.engineOsc = this.ctx.createOscillator();
+        this.engineOsc.type = 'sawtooth';
+        this.engineSub = this.ctx.createOscillator();
+        this.engineSub.type = 'triangle';
+
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 620;
+
+        this.engineGain = this.ctx.createGain();
+        this.engineGain.gain.value = 0.0;
+
+        this.engineOsc.connect(filter);
+        this.engineSub.connect(filter);
+        filter.connect(this.engineGain);
+        this.engineGain.connect(this.ctx.destination);
+
+        this.engineOsc.frequency.value = 85;
+        this.engineSub.frequency.value = 42.5;
+        this.engineOsc.start();
+        this.engineSub.start();
+        this.engineFilter = filter;
+        this.running = true;
+      }
+
+      setEngineFlight(active, throttle, boost, twinProp) {
+        if (!this.ctx || !this.engineGain) return;
+        const now = this.ctx.currentTime;
+        if (!active || this.muted) {
+          this.engineGain.gain.setTargetAtTime(0.0, now, 0.08);
+          return;
+        }
+        const baseFreq = (twinProp ? 74 : 86) + throttle * 75 + (boost ? 38 : 0);
+        this.engineOsc.frequency.setTargetAtTime(baseFreq, now, 0.05);
+        this.engineSub.frequency.setTargetAtTime(baseFreq * (twinProp ? 0.51 : 0.5), now, 0.05);
+        this.engineFilter.frequency.setTargetAtTime(420 + throttle * 520 + (boost ? 350 : 0), now, 0.06);
+        this.engineGain.gain.setTargetAtTime(0.045 + throttle * 0.035 + (boost ? 0.025 : 0), now, 0.06);
+      }
+
+      playGun(tier = 1) {
+        if (!this.ctx || this.muted) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = tier >= 3 ? 'sawtooth' : 'square';
+        const startF = tier === 1 ? 520 : (tier === 2 ? 610 : 720);
+        osc.frequency.setValueAtTime(startF, now);
+        osc.frequency.exponentialRampToValueAtTime(115, now + 0.055);
+        gain.gain.setValueAtTime(0.075, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.065);
+      }
+
+      playRocket(isSeeker = false) {
+        if (!this.ctx || this.muted || !this.noiseBuffer) return;
+        const now = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(isSeeker ? 1600 : 900, now);
+        filter.frequency.exponentialRampToValueAtTime(380, now + 0.28);
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.14, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        src.start(now);
+        src.stop(now + 0.31);
+      }
+
+      playGlueSplat() {
+        if (!this.ctx || this.muted) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(290, now);
+        osc.frequency.exponentialRampToValueAtTime(75, now + 0.22);
+        gain.gain.setValueAtTime(0.16, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + 0.25);
+      }
+
+      playPlasticClack(heavy = false) {
+        if (!this.ctx || this.muted) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(heavy ? 240 : 880, now);
+        osc.frequency.exponentialRampToValueAtTime(heavy ? 58 : 220, now + (heavy ? 0.16 : 0.065));
+        gain.gain.setValueAtTime(heavy ? 0.22 : 0.11, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + (heavy ? 0.17 : 0.07));
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(now);
+        osc.stop(now + (heavy ? 0.18 : 0.075));
+      }
+
+      playShatter() {
+        if (!this.ctx || this.muted) return;
+        const now = this.ctx.currentTime;
+        [1850, 2420, 3150, 3890].forEach((freq, idx) => {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, now + idx * 0.02);
+          osc.frequency.exponentialRampToValueAtTime(freq * 0.65, now + 0.22 + idx * 0.03);
+          gain.gain.setValueAtTime(0.07, now + idx * 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26 + idx * 0.03);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now + idx * 0.02);
+          osc.stop(now + 0.3 + idx * 0.03);
+        });
+      }
+
+      playExplosion() {
+        if (!this.ctx || this.muted || !this.noiseBuffer) return;
+        const now = this.ctx.currentTime;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(680, now);
+        filter.frequency.exponentialRampToValueAtTime(95, now + 0.45);
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.26, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(this.ctx.destination);
+        src.start(now);
+        src.stop(now + 0.5);
+      }
+
+      playPickup(type = 'sprue') {
+        if (!this.ctx || this.muted) return;
+        const now = this.ctx.currentTime;
+        const notes = type === 'sprue' ? [523, 659, 784, 1046] : [440, 587, 698];
+        notes.forEach((n, i) => {
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(n, now + i * 0.055);
+          g.gain.setValueAtTime(0.11, now + i * 0.055);
+          g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.055 + 0.16);
+          osc.connect(g);
+          g.connect(this.ctx.destination);
+          osc.start(now + i * 0.055);
+          osc.stop(now + i * 0.055 + 0.17);
+        });
+      }
+
+      playTrainWhistle() {
+        if (!this.ctx || this.muted) return;
+        const now = this.ctx.currentTime;
+        [587, 740].forEach(f => {
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(f, now);
+          g.gain.setValueAtTime(0.045, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+          osc.connect(g);
+          g.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.46);
+        });
+      }
+
+      playFanfare(win = true) {
+        if (!this.ctx || this.muted) return;
+        const now = this.ctx.currentTime;
+        const seq = win ? [392, 523, 659, 784] : [392, 370, 349, 293];
+        seq.forEach((f, i) => {
+          const osc = this.ctx.createOscillator();
+          const g = this.ctx.createGain();
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(f, now + i * 0.13);
+          g.gain.setValueAtTime(0.08, now + i * 0.13);
+          g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.13 + 0.35);
+          osc.connect(g);
+          g.connect(this.ctx.destination);
+          osc.start(now + i * 0.13);
+          osc.stop(now + i * 0.13 + 0.36);
+        });
+      }
+    }
+
+    const sfx = new SoundEngine();
+
+    /* =========================================================================
+       4. PROCEDURAL PBR CANVAS TEXTURES (1950s HOUSEHOLD & POLYSTYRENE DECALS)
+       ========================================================================= */
+    function makeCanvasTexture(w, h, drawFn, repeatX = 1, repeatY = 1) {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext('2d');
+      drawFn(ctx, w, h);
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repeatX, repeatY);
+      return tex;
+    }
+
+    const TEXTURES = {
+      woodOak: makeCanvasTexture(256, 256, (ctx, w, h) => {
+        ctx.fillStyle = '#7c5333';
+        ctx.fillRect(0, 0, w, h);
+        for (let y = 0; y < h; y += 32) {
+          ctx.fillStyle = (y / 32) % 2 === 0 ? '#875b39' : '#734b2d';
+          ctx.fillRect(0, y, w, 30);
+          ctx.fillStyle = '#4f321c';
+          ctx.fillRect(0, y + 30, w, 2);
+          for (let i = 0; i < 18; i++) {
+            ctx.fillStyle = 'rgba(55,30,12,0.16)';
+            ctx.fillRect(Math.random() * w, y + Math.random() * 28, 35 + Math.random() * 60, 2);
+          }
+        }
+      }, 6, 6),
+
+      wallpaper50s: makeCanvasTexture(256, 256, (ctx, w, h) => {
+        ctx.fillStyle = '#dfd5be';
+        ctx.fillRect(0, 0, w, h);
+        for (let x = 0; x < w; x += 32) {
+          ctx.fillStyle = (x / 32) % 2 === 0 ? 'rgba(182, 158, 118, 0.28)' : 'rgba(255,255,255,0.22)';
+          ctx.fillRect(x, 0, 16, h);
+          ctx.fillStyle = 'rgba(155, 72, 58, 0.2)';
+          ctx.beginPath();
+          ctx.arc(x + 8, (x % 64) + 64, 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }, 8, 3),
+
+      kidsWallpaper: makeCanvasTexture(256, 256, (ctx, w, h) => {
+        ctx.fillStyle = '#bfd6e6';
+        ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        for (let i = 0; i < 14; i++) {
+          ctx.beginPath();
+          ctx.arc((i * 53) % w, (i * 71) % h, 8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.strokeStyle = 'rgba(210, 75, 65, 0.35)';
+        ctx.lineWidth = 3;
+        for (let y = 16; y < h; y += 64) {
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+        }
+      }, 6, 3),
+
+      kitchenTile: makeCanvasTexture(256, 256, (ctx, w, h) => {
+        const s = 64;
+        for (let y = 0; y < h; y += s) {
+          for (let x = 0; x < w; x += s) {
+            ctx.fillStyle = ((x / s + y / s) % 2 === 0) ? '#ece7d8' : '#3d6b66';
+            ctx.fillRect(x, y, s - 2, s - 2);
+          }
+        }
+      }, 7, 7),
+
+      persianRug: makeCanvasTexture(512, 512, (ctx, w, h) => {
+        ctx.fillStyle = '#7a1f1f';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#d9b25f';
+        ctx.lineWidth = 22;
+        ctx.strokeRect(20, 20, w - 40, h - 40);
+        ctx.strokeStyle = '#1f3b4d';
+        ctx.lineWidth = 10;
+        ctx.strokeRect(48, 48, w - 96, h - 96);
+        ctx.fillStyle = '#203b4c';
+        ctx.beginPath();
+        ctx.ellipse(w / 2, h / 2, 120, 155, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#e6c87c';
+        ctx.lineWidth = 6;
+        ctx.stroke();
+      }, 1, 1),
+
+      cuttingMat: makeCanvasTexture(512, 256, (ctx, w, h) => {
+        ctx.fillStyle = '#1d6b48';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = 'rgba(220, 255, 232, 0.35)';
+        ctx.lineWidth = 1.5;
+        for (let x = 0; x <= w; x += 32) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+        for (let y = 0; y <= h; y += 32) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+        ctx.strokeStyle = '#facc15';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(14, 14, w - 28, h - 28);
+        ctx.fillStyle = '#fef08a';
+        ctx.font = 'bold 24px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('1:72 HOBBY AIRFIELD — LAND HERE', w / 2, h / 2 + 8);
+      }, 1, 1),
+
+      brick: makeCanvasTexture(256, 256, (ctx, w, h) => {
+        ctx.fillStyle = '#8b8378';
+        ctx.fillRect(0, 0, w, h);
+        const bh = 32, bw = 64;
+        for (let r = 0; r < h / bh; r++) {
+          const off = (r % 2) * (bw / 2);
+          for (let c = -1; c <= w / bw; c++) {
+            ctx.fillStyle = (r + c) % 2 === 0 ? '#8c372b' : '#782d23';
+            ctx.fillRect(c * bw + off + 3, r * bh + 3, bw - 6, bh - 6);
+          }
+        }
+      }, 3, 3),
+
+      grass: makeCanvasTexture(256, 256, (ctx, w, h) => {
+        ctx.fillStyle = '#3b6e2c';
+        ctx.fillRect(0, 0, w, h);
+        for (let i = 0; i < 900; i++) {
+          ctx.fillStyle = i % 2 === 0 ? '#4d8a39' : '#2f5922';
+          ctx.fillRect(Math.random() * w, Math.random() * h, 3, 7);
+        }
+      }, 16, 16),
+
+      porcelain: makeCanvasTexture(256, 256, (ctx, w, h) => {
+        ctx.fillStyle = '#f4f7fb';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = '#1e4d9c';
+        ctx.lineWidth = 8;
+        ctx.strokeRect(0, 24, w, h - 48);
+        ctx.fillStyle = '#2458ad';
+        for (let x = 32; x < w; x += 64) {
+          ctx.beginPath(); ctx.arc(x, h / 2, 16, 0, Math.PI * 2); ctx.fill();
+        }
+      }, 2, 1),
+
+      roundelAllied: makeCanvasTexture(128, 128, (ctx, w, h) => {
+        ctx.clearRect(0, 0, w, h);
+        const cx = w / 2, cy = h / 2;
+        [['#facc15', 58], ['#1e3a8a', 48], ['#ffffff', 31], ['#dc2626', 15]].forEach(([col, r]) => {
+          ctx.fillStyle = col;
+          ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+        });
+      }, 1, 1),
+
+      roundelAxis: makeCanvasTexture(128, 128, (ctx, w, h) => {
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillRect(16, 46, 96, 36);
+        ctx.fillRect(46, 16, 36, 96);
+        ctx.fillStyle = '#111827';
+        ctx.fillRect(22, 52, 84, 24);
+        ctx.fillRect(52, 22, 24, 84);
+      }, 1, 1)
+    };
+
+    /* =========================================================================
+       5. THREE.JS SCENE, CAMERA & LIGHTING INITIALIZATION
+       ========================================================================= */
+    const canvas = document.getElementById('gameCanvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x8ec5e8);
+    scene.fog = new THREE.FogExp2(0x9ac7e3, 0.00072);
+
+    const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.35, 1600);
+
+    // Warm 1950s Afternoon Sunlight & Indoor Ambient Bounce
+    const hemiLight = new THREE.HemisphereLight(0xfff7e6, 0x455261, 0.78);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfff1d0, 1.15);
+    sunLight.position.set(420, 340, 160);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.near = 40;
+    sunLight.shadow.camera.far = 1100;
+    const d = 390;
+    sunLight.shadow.camera.left = -d;
+    sunLight.shadow.camera.right = d;
+    sunLight.shadow.camera.top = d;
+    sunLight.shadow.camera.bottom = -d;
+    sunLight.shadow.bias = -0.0005;
+    scene.add(sunLight);
+
+    // Warm indoor room fill lights
+    const atticLampLight = new THREE.PointLight(0xffd28a, 0.85, 220);
+    atticLampLight.position.set(-145, 152, -70);
+    scene.add(atticLampLight);
+
+    const bedroomLight = new THREE.PointLight(0xfff0d4, 0.72, 230);
+    bedroomLight.position.set(90, 178, -60);
+    scene.add(bedroomLight);
+
+    const fireplaceLight = new THREE.PointLight(0xff7722, 1.35, 210);
+    fireplaceLight.position.set(-180, 18, -50);
+    scene.add(fireplaceLight);
+
+    const kitchenLight = new THREE.PointLight(0xfff6e5, 0.8, 240);
+    kitchenLight.position.set(95, 86, -45);
+    scene.add(kitchenLight);
+
+    const muzzleFlashLight = new THREE.PointLight(0xffb833, 0, 28);
+    scene.add(muzzleFlashLight);
+
+    /* =========================================================================
+       6. INTERCONNECTED 1954 HOUSE & BACKYARD GARDEN WORLD ARCHITECTURE
+       =========================================================================
+       Coordinate Layout (1 unit ≈ 1 foot in miniature flight space; planes ~4.2 units):
+       - House X: [-200, +200], Z: [-160, +100]
+       - Ground Floor Y: [0, 100]  |  Upper Floor Y: [100, 200]
+       - Stairwell Shaft Opening (Y=100): X [-65, +5], Z [10, 95]
+       - Upper Floor Partition Wall at X = -10 (Doorway X=-10, Y [100, 168], Z [-95, -25])
+       - Ground Floor Partition Arch at X = -10 (Archway X=-10, Y [0, 76], Z [-105, -15])
+       - Open Kitchen Window at X = +200: Y [26, 86], Z [-95, -15]
+       - Backyard Garden Outdoors: X [+200, +560], Y [0, 260], Z [-200, +160]
+    */
+    const worldGroup = new THREE.Group();
+    scene.add(worldGroup);
+
+    const solidBoxes = [];       // Static collision AABBs { min: Vector3, max: Vector3, tag }
+    const roomSwitches = [];     // Interactive red switches players can shoot
+    const destructibleProps = []; // Vases, Radars, Glasshouse panels, Patio Crates, Drones
+    const pickups = [];          // Glue tubes, Tech Sprues, Paint Decals
+    const rings = [];            // Calibration or Stunt rings
+
+    // Dynamic world state flags (controllable via switches & missions)
+    const houseGadgets = {
+      fanActive: true,
+      trainActive: true,
+      kettleActive: true,
+      fireplaceActive: true,
+      sprinklersActive: true
+    };
+
+    // Macro Room-Portal Navigation Graph for 3-Layer AI
+    const ROOM_NODES = {
+      attic:    new THREE.Vector3(-115, 148, -55),
+      stairTop: new THREE.Vector3(-32, 132, 52),
+      bedroom:  new THREE.Vector3(95, 146, -55),
+      stairBot: new THREE.Vector3(-32, 46, 52),
+      living:   new THREE.Vector3(-105, 48, -45),
+      kitchen:  new THREE.Vector3(95, 52, -55),
+      window:   new THREE.Vector3(200, 55, -55),
+      garden:   new THREE.Vector3(355, 72, -35)
+    };
+
+    const ROOM_ADJ = {
+      attic:    ['bedroom', 'stairTop'],
+      bedroom:  ['attic'],
+      stairTop: ['attic', 'stairBot'],
+      stairBot: ['stairTop', 'living'],
+      living:   ['stairBot', 'kitchen'],
+      kitchen:  ['living', 'window'],
+      window:   ['kitchen', 'garden'],
+      garden:   ['window']
+    };
+
+    const DOOR_TRANSITS = {
+      'attic->bedroom': new THREE.Vector3(-10, 136, -60),
+      'bedroom->attic': new THREE.Vector3(-10, 136, -60),
+      'attic->stairTop': new THREE.Vector3(-32, 128, 48),
+      'stairTop->stairBot': new THREE.Vector3(-32, 92, 52),
+      'stairBot->stairTop': new THREE.Vector3(-32, 112, 52),
+      'living->kitchen': new THREE.Vector3(-10, 44, -60),
+      'kitchen->living': new THREE.Vector3(-10, 44, -60),
+      'kitchen->window': new THREE.Vector3(198, 55, -55),
+      'window->garden': new THREE.Vector3(235, 60, -55),
+      'garden->window': new THREE.Vector3(198, 55, -55),
+      'window->kitchen': new THREE.Vector3(165, 54, -55)
+    };
+
+    function getZoneId(pos) {
+      if (pos.x > 202) return 'garden';
+      if (pos.y >= 100) {
+        if (pos.x > -10) return 'bedroom';
+        if (pos.x > -68 && pos.z > 8) return 'stairTop';
+        return 'attic';
+      } else {
+        if (pos.x > 184 && pos.y > 24 && pos.y < 88 && pos.z > -98 && pos.z < -12) return 'window';
+        if (pos.x > -10) return 'kitchen';
+        if (pos.x > -68 && pos.z > 8) return 'stairBot';
+        return 'living';
+      }
+    }
+
+    function getRoomDisplayName(pos) {
+      const z = getZoneId(pos);
+      const names = {
+        attic: 'ATTIC HOBBY ROOM',
+        stairTop: 'UPPER STAIRWELL LANDING',
+        bedroom: 'KID\'S BEDROOM',
+        stairBot: 'FOYER STAIRWELL',
+        living: '1954 LIVING ROOM',
+        kitchen: 'DINING ROOM & KITCHEN',
+        window: 'OPEN KITCHEN WINDOW',
+        garden: 'BACKYARD GARDEN & GLASSHOUSE'
+      };
+      return names[z] || 'HOUSEHOLD';
+    }
+
+    function findNextPortalWaypoint(fromPos, toPos) {
+      const zA = getZoneId(fromPos);
+      const zB = getZoneId(toPos);
+      if (zA === zB) return toPos;
+
+      // BFS across ROOM_ADJ
+      const queue = [[zA]];
+      const visited = new Set([zA]);
+      while (queue.length > 0) {
+        const path = queue.shift();
+        const curr = path[path.length - 1];
+        if (curr === zB) {
+          const nextZone = path[1];
+          const transitKey = `${curr}->${nextZone}`;
+          return DOOR_TRANSITS[transitKey] || ROOM_NODES[nextZone];
+        }
+        for (const nb of (ROOM_ADJ[curr] || [])) {
+          if (!visited.has(nb)) {
+            visited.add(nb);
+            queue.push([...path, nb]);
+          }
+        }
+      }
+      return toPos;
+    }
+
+    function addBoxMesh(w, h, d, x, y, z, mat, collide = true, castShadow = true, tag = 'wall') {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = true;
+      worldGroup.add(mesh);
+      if (collide) {
+        solidBoxes.push({
+          min: new THREE.Vector3(x - w / 2, y - h / 2, z - d / 2),
+          max: new THREE.Vector3(x + w / 2, y + h / 2, z + d / 2),
+          tag,
+          mesh
+        });
+      }
+      return mesh;
+    }
+
+    function addSwitch(x, y, z, gadgetKey, label) {
+      const group = new THREE.Group();
+      group.position.set(x, y, z);
+      const plate = new THREE.Mesh(
+        new THREE.BoxGeometry(3.2, 8, 6),
+        new THREE.MeshStandardMaterial({ color: 0xf3ead3, roughness: 0.4 })
+      );
+      const btn = new THREE.Mesh(
+        new THREE.SphereGeometry(2.3, 14, 14),
+        new THREE.MeshStandardMaterial({ color: 0xff2e2e, emissive: 0xaa1111, roughness: 0.25 })
+      );
+      btn.position.x = 1.2;
+      group.add(plate, btn);
+      worldGroup.add(group);
+      roomSwitches.push({ pos: new THREE.Vector3(x, y, z), radius: 7.5, gadgetKey, label, btnMesh: btn, cooldown: 0 });
+    }
+
+    // Dynamic animated world references
+    let ceilingFanBlades = null;
+    let pullCordPendulum = null;
+    let trainEngineGroup = null;
+    let trainAngle = 0;
+    const trainFlakCars = [];
+    const sprinklerHeads = [];
+    let supplyTruck = null;
+
+    function buildEntireHouseAndGarden() {
+      const matOak = new THREE.MeshStandardMaterial({ map: TEXTURES.woodOak, roughness: 0.55 });
+      const matWall = new THREE.MeshStandardMaterial({ map: TEXTURES.wallpaper50s, roughness: 0.85 });
+      const matKidWall = new THREE.MeshStandardMaterial({ map: TEXTURES.kidsWallpaper, roughness: 0.85 });
+      const matTile = new THREE.MeshStandardMaterial({ map: TEXTURES.kitchenTile, roughness: 0.35 });
+      const matCeiling = new THREE.MeshStandardMaterial({ color: 0xf5f1e6, roughness: 0.9 });
+      const matTrim = new THREE.MeshStandardMaterial({ color: 0x543822, roughness: 0.6 });
+      const matBrick = new THREE.MeshStandardMaterial({ map: TEXTURES.brick, roughness: 0.88 });
+      const matGrass = new THREE.MeshStandardMaterial({ map: TEXTURES.grass, roughness: 0.92 });
+
+      // 1. FLOORS & CEILINGS
+      // Ground floor: Living Room Oak & Kitchen Checkerboard Tile
+      addBoxMesh(192, 4, 264, -105, -2, -30, matOak, true, false, 'floor');
+      addBoxMesh(212, 4, 264, 95, -2, -30, matTile, true, false, 'floor');
+
+      // Upper floor slabs around Stairwell Shaft Opening (Shaft: X [-65, +5], Z [10, 98])
+      addBoxMesh(404, 4, 170, 0, 100, -75, matOak, true, true, 'floor');    // North slab (Attic + Bedroom)
+      addBoxMesh(135, 4, 90, -132.5, 100, 55, matOak, true, true, 'floor'); // West of stair shaft
+      addBoxMesh(195, 4, 90, 102.5, 100, 55, matOak, true, true, 'floor');  // East of stair shaft (Bedroom south)
+
+      // House Roof / Upper Ceiling
+      addBoxMesh(408, 5, 268, 0, 202, -30, matCeiling, true, false, 'ceiling');
+
+      // 2. EXTERIOR HOUSE WALLS
+      addBoxMesh(404, 204, 4, 0, 100, -160, matWall, true, false, 'wall'); // North Wall
+      addBoxMesh(404, 204, 4, 0, 100, 100, matWall, true, false, 'wall');  // South Wall
+      addBoxMesh(4, 204, 264, -200, 100, -30, matWall, true, false, 'wall'); // West Wall
+
+      // East Wall with WIDE OPEN KITCHEN WINDOW (Window: Y [26, 86], Z [-95, -15])
+      addBoxMesh(5, 104, 264, 200, 152, -30, matKidWall, true, true, 'wall'); // Upper East Bedroom Wall
+      addBoxMesh(5, 26, 264, 200, 13, -30, matWall, true, true, 'wall');      // Below Kitchen Window
+      addBoxMesh(5, 14, 264, 200, 93, -30, matWall, true, true, 'wall');      // Above Kitchen Window
+      addBoxMesh(5, 60, 65, 200, 56, -127.5, matWall, true, true, 'wall');    // North of Window
+      addBoxMesh(5, 60, 115, 200, 56, 42.5, matWall, true, true, 'wall');     // South of Window
+      // Glowing White Window Frame Trim
+      const matFrame = new THREE.MeshStandardMaterial({ color: 0xfaf7ef, roughness: 0.35 });
+      addBoxMesh(7, 3, 84, 200, 26, -55, matFrame, false);
+      addBoxMesh(7, 3, 84, 200, 86, -55, matFrame, false);
+      addBoxMesh(7, 62, 3, 200, 56, -95, matFrame, false);
+      addBoxMesh(7, 62, 3, 200, 56, -15, matFrame, false);
+
+      // 3. INTERIOR PARTITION WALLS WITH WIDE DOORWAYS
+      // Upper Partition (X = -10) between Attic & Kid's Bedroom. Open Doorway Z [-95, -25], Y [102, 172]
+      addBoxMesh(4, 100, 65, -10, 150, -127.5, matWall, true, true, 'wall');
+      addBoxMesh(4, 100, 125, -10, 150, 37.5, matWall, true, true, 'wall');
+      addBoxMesh(4, 28, 70, -10, 186, -60, matWall, true, true, 'wall');
+
+      // Ground Partition (X = -10) between Living Room & Dining/Kitchen. Wide Archway Z [-105, -15], Y [0, 80]
+      addBoxMesh(4, 100, 55, -10, 50, -132.5, matWall, true, true, 'wall');
+      addBoxMesh(4, 100, 115, -10, 50, 42.5, matWall, true, true, 'wall');
+      addBoxMesh(4, 20, 90, -10, 90, -60, matWall, true, true, 'wall');
+
+      // Stairwell Wooden Steps & Banister Railings
+      for (let i = 0; i < 10; i++) {
+        const sx = -58 + i * 6;
+        const sy = 5 + i * 9.5;
+        addBoxMesh(8, 3, 36, sx, sy, 78, matTrim, true, true, 'stairs');
+      }
+      // Stairwell banister post
+      addBoxMesh(3, 18, 68, -66, 110, 54, matTrim, false);
+
+      // =====================================================================
+      // ZONE 1: ATTIC HOBBY ROOM (Allied Workbench Airfield, Rafters, Lamp)
+      // =====================================================================
+      // Hobby Workbench Table
+      addBoxMesh(78, 4, 46, -142, 126, -85, matOak, true, true, 'workbench');
+      addBoxMesh(5, 24, 5, -176, 112, -104, matTrim, true);
+      addBoxMesh(5, 24, 5, -108, 112, -104, matTrim, true);
+      addBoxMesh(5, 24, 5, -176, 112, -66, matTrim, true);
+      addBoxMesh(5, 24, 5, -108, 112, -66, matTrim, true);
+
+      // Green Self-Healing Cutting Mat Landing Pad (Y = 128.4)
+      const cuttingMat = new THREE.Mesh(
+        new THREE.BoxGeometry(58, 0.6, 32),
+        new THREE.MeshStandardMaterial({ map: TEXTURES.cuttingMat, roughness: 0.5 })
+      );
+      cuttingMat.position.set(-140, 128.4, -83);
+      cuttingMat.receiveShadow = true;
+      worldGroup.add(cuttingMat);
+
+      // Giant Enamel Paint Tins on Workbench Corner
+      const tinColors = [0xc9342b, 0x24569c, 0x3f6e36, 0xe8b948];
+      tinColors.forEach((col, i) => {
+        const tin = new THREE.Mesh(
+          new THREE.CylinderGeometry(4.2, 4.2, 9.5, 18),
+          new THREE.MeshStandardMaterial({ color: col, metalness: 0.45, roughness: 0.3 })
+        );
+        tin.position.set(-171 + (i % 2) * 9.5, 133, -100 + Math.floor(i / 2) * 9.5);
+        tin.castShadow = true;
+        worldGroup.add(tin);
+      });
+
+      // Angled Wooden Attic Ceiling Rafters
+      for (let z = -135; z <= 65; z += 50) {
+        addBoxMesh(184, 5, 4.5, -105, 190, z, matTrim, true, true, 'rafter');
+      }
+
+      // Swinging Pull-Cord Light Switch Hazard in Attic
+      pullCordPendulum = new THREE.Group();
+      pullCordPendulum.position.set(-92, 198, -25);
+      const cordLine = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.35, 0.35, 36, 8),
+        new THREE.MeshStandardMaterial({ color: 0xdfd8c8 })
+      );
+      cordLine.position.y = -18;
+      const cordAcorn = new THREE.Mesh(
+        new THREE.ConeGeometry(2.6, 6, 12),
+        new THREE.MeshStandardMaterial({ color: 0xd4a743, metalness: 0.6, roughness: 0.3 })
+      );
+      cordAcorn.position.y = -37;
+      cordAcorn.rotation.x = Math.PI;
+      pullCordPendulum.add(cordLine, cordAcorn);
+      worldGroup.add(pullCordPendulum);
+
+      // =====================================================================
+      // ZONE 2: KID'S BEDROOM (Top Bunk Rival Airfield, Ceiling Fan + Switch)
+      // =====================================================================
+      // Giant Wooden Bunk Bed (East Wall)
+      const matBunkWood = new THREE.MeshStandardMaterial({ color: 0x8f5b34, roughness: 0.55 });
+      const matMattressRed = new THREE.MeshStandardMaterial({ color: 0x9c2b27, roughness: 0.8 });
+      const matMattressBlue = new THREE.MeshStandardMaterial({ color: 0x2f537d, roughness: 0.8 });
+      // 4 tall corner posts
+      [[105, -142], [185, -142], [105, -92], [185, -92]].forEach(([bx, bz]) => {
+        addBoxMesh(4.5, 68, 4.5, bx, 136, bz, matBunkWood, true);
+      });
+      // Lower bunk & Top Bunk Airfield Runway
+      addBoxMesh(80, 6, 50, 145, 118, -117, matMattressBlue, true, true, 'bunk');
+      addBoxMesh(80, 6, 50, 145, 156, -117, matMattressRed, true, true, 'bunkTop');
+
+      // Bookshelf & Dresser with Open Drawer hiding Tech Sprues
+      addBoxMesh(22, 68, 66, 185, 136, 20, matBunkWood, true, true, 'bookshelf');
+      addBoxMesh(48, 34, 24, 52, 119, -144, matBunkWood, true, true, 'dresser');
+      // Open Dresser Drawer shelf
+      addBoxMesh(38, 4, 18, 52, 125, -124, matOak, true, true, 'drawer');
+
+      // Spinning 4-Blade Ceiling Fan Hazard + Red Wall Dimmer Switch!
+      const fanMount = new THREE.Mesh(
+        new THREE.CylinderGeometry(3, 3, 14, 14),
+        new THREE.MeshStandardMaterial({ color: 0x4b3621, metalness: 0.4 })
+      );
+      fanMount.position.set(92, 193, -42);
+      worldGroup.add(fanMount);
+
+      ceilingFanBlades = new THREE.Group();
+      ceilingFanBlades.position.set(92, 185, -42);
+      for (let i = 0; i < 4; i++) {
+        const blade = new THREE.Mesh(
+          new THREE.BoxGeometry(68, 1.3, 8.5),
+          new THREE.MeshStandardMaterial({ color: 0x5c3a1e, roughness: 0.45 })
+        );
+        blade.rotation.y = (i * Math.PI) / 2;
+        blade.castShadow = true;
+        ceilingFanBlades.add(blade);
+      }
+      worldGroup.add(ceilingFanBlades);
+
+      // Shootable Red Wall Dimmer Switch on Bedroom West Wall near doorway!
+      addSwitch(-7.5, 138, -12, 'fanActive', 'Bedroom Ceiling Fan');
+
+      // =====================================================================
+      // ZONE 3: LIVING ROOM (Sofa Tunnel, Fireplace Thermal, Orbiting HO Train)
+      // =====================================================================
+      // Persian Rug on Living Room Floor
+      const rug = new THREE.Mesh(
+        new THREE.BoxGeometry(142, 0.5, 170),
+        new THREE.MeshStandardMaterial({ map: TEXTURES.persianRug, roughness: 0.9 })
+      );
+      rug.position.set(-106, 0.3, -52);
+      rug.receiveShadow = true;
+      worldGroup.add(rug);
+
+      // Giant 1950s Sofa raised on wooden legs (14-unit high gap underneath for Marble Bouncers & Stunt Passes!)
+      const matSofa = new THREE.MeshStandardMaterial({ color: 0x3b6154, roughness: 0.82 });
+      addBoxMesh(78, 12, 32, -108, 19, -135, matSofa, true, true, 'sofa'); // Seat deck (bottom at Y=13!)
+      addBoxMesh(78, 22, 10, -108, 34, -146, matSofa, true, true, 'sofa'); // Backrest
+      [[-143, -146], [-73, -146], [-143, -123], [-73, -123]].forEach(([lx, lz]) => {
+        addBoxMesh(4, 13, 4, lx, 6.5, lz, matTrim, true);
+      });
+
+      // Coffee Table with open gap underneath
+      addBoxMesh(50, 3.5, 26, -106, 17, -55, matOak, true, true, 'table');
+      [[-128, -65], [-84, -65], [-128, -45], [-84, -45]].forEach(([lx, lz]) => {
+        addBoxMesh(3, 15, 3, lx, 7.5, lz, matTrim, true);
+      });
+
+      // Grandfather Clock
+      addBoxMesh(16, 74, 14, -188, 37, 50, matTrim, true, true, 'clock');
+      const clockFace = new THREE.Mesh(
+        new THREE.CircleGeometry(5.2, 20),
+        new THREE.MeshStandardMaterial({ color: 0xfff8dc, emissive: 0x332811 })
+      );
+      clockFace.position.set(-179.8, 61, 50);
+      clockFace.rotation.y = Math.PI / 2;
+      worldGroup.add(clockFace);
+
+      // Roaring Brick Fireplace + Warm Updraft Thermal Column (West Wall X=-186, Z=-52)
+      addBoxMesh(24, 52, 54, -187, 26, -52, matBrick, true, true, 'fireplace');
+      addBoxMesh(18, 92, 32, -190, 54, -52, matBrick, true, true, 'chimney');
+      const fireGlow = new THREE.Mesh(
+        new THREE.BoxGeometry(8, 16, 26),
+        new THREE.MeshStandardMaterial({ color: 0xff5500, emissive: 0xff4400, emissiveIntensity: 1.4 })
+      );
+      fireGlow.position.set(-176, 10, -52);
+      worldGroup.add(fireGlow);
+      // Translucent rising thermal indicator ring
+      const thermalRing = new THREE.Mesh(
+        new THREE.CylinderGeometry(18, 18, 68, 20, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0xff8833, transparent: true, opacity: 0.09, side: THREE.DoubleSide })
+      );
+      thermalRing.position.set(-158, 36, -52);
+      worldGroup.add(thermalRing);
+
+      addSwitch(-12, 34, -12, 'trainActive', 'HO-Scale Model Train');
+
+      // HO-Scale Oval Model Train Track around Persian Rug (Center X=-106, Z=-52, Rx=56, Rz=68)
+      const trackRing = new THREE.Mesh(
+        new THREE.RingGeometry(56, 61, 48),
+        new THREE.MeshStandardMaterial({ color: 0x555b63, metalness: 0.6, roughness: 0.4, side: THREE.DoubleSide })
+      );
+      trackRing.rotation.x = -Math.PI / 2;
+      trackRing.scale.set(1, 1.18, 1);
+      trackRing.position.set(-106, 0.7, -52);
+      worldGroup.add(trackRing);
+
+      // Locomotive Mesh
+      trainEngineGroup = new THREE.Group();
+      const locoBody = new THREE.Mesh(
+        new THREE.BoxGeometry(6.5, 6.5, 13),
+        new THREE.MeshStandardMaterial({ color: 0x1c242b, metalness: 0.5, roughness: 0.35 })
+      );
+      locoBody.position.y = 4;
+      const locoCow = new THREE.Mesh(
+        new THREE.CylinderGeometry(2.6, 2.8, 10, 14),
+        new THREE.MeshStandardMaterial({ color: 0x273038, metalness: 0.6 })
+      );
+      locoCow.rotation.x = Math.PI / 2;
+      locoCow.position.set(0, 5.2, 2);
+      const locoStack = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.1, 0.9, 4, 10),
+        new THREE.MeshStandardMaterial({ color: 0xd4a743, metalness: 0.6 })
+      );
+      locoStack.position.set(0, 8.5, 5);
+      trainEngineGroup.add(locoBody, locoCow, locoStack);
+      worldGroup.add(trainEngineGroup);
+
+      // =====================================================================
+      // ZONE 4: DINING ROOM & KITCHEN (Oak Table, Boiling Kettle Steam Jet)
+      // =====================================================================
+      // Giant Oak Dining Table (High clearance underneath!)
+      addBoxMesh(88, 4.5, 56, 78, 35, -55, matOak, true, true, 'diningTable');
+      [[38, -79], [118, -79], [38, -31], [118, -31]].forEach(([lx, lz]) => {
+        addBoxMesh(4.5, 33, 4.5, lx, 16.5, lz, matTrim, true);
+      });
+
+      // Kitchen Counter along North Wall (Z = -138)
+      const matCounter = new THREE.MeshStandardMaterial({ color: 0xeae4d3, roughness: 0.35 });
+      const matFormica = new THREE.MeshStandardMaterial({ color: 0xc94238, roughness: 0.25 });
+      addBoxMesh(155, 32, 34, 96, 16, -140, matCounter, true, true, 'counter');
+      addBoxMesh(158, 3, 36, 96, 33.5, -140, matFormica, true, true, 'counterTop');
+
+      // Chrome Toaster
+      const toaster = new THREE.Mesh(
+        new THREE.BoxGeometry(14, 10, 9),
+        new THREE.MeshStandardMaterial({ color: 0xd6dde6, metalness: 0.85, roughness: 0.15 })
+      );
+      toaster.position.set(55, 40, -138);
+      worldGroup.add(toaster);
+
+      // Whistling Boiling Kettle shooting a Steam Updraft Jet at (132, 35, -136)
+      const kettleBody = new THREE.Mesh(
+        new THREE.SphereGeometry(7.5, 18, 14),
+        new THREE.MeshStandardMaterial({ color: 0xb8322a, metalness: 0.65, roughness: 0.2 })
+      );
+      kettleBody.position.set(132, 40, -136);
+      worldGroup.add(kettleBody);
+
+      const steamColumn = new THREE.Mesh(
+        new THREE.CylinderGeometry(13, 5, 58, 16, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.11, side: THREE.DoubleSide })
+      );
+      steamColumn.position.set(132, 69, -136);
+      worldGroup.add(steamColumn);
+      addSwitch(14, 42, -120, 'kettleActive', 'Boiling Kettle Steam Jet');
+
+      // =====================================================================
+      // ZONE 5: BACKYARD GARDEN & SHATTERABLE GLASSHOUSE (X: +200 to +560)
+      // =====================================================================
+      addBoxMesh(380, 4, 380, 385, -2, -20, matGrass, true, false, 'ground');
+      // Tall Wooden Perimeter Fence
+      const matFence = new THREE.MeshStandardMaterial({ color: 0x6e4e32, roughness: 0.8 });
+      addBoxMesh(370, 56, 4, 385, 28, -205, matFence, true, true, 'fence');
+      addBoxMesh(370, 56, 4, 385, 28, 165, matFence, true, true, 'fence');
+      addBoxMesh(4, 56, 374, 568, 28, -20, matFence, true, true, 'fence');
+
+      // Brick Patio Table (Rival Patio Workbench Base)
+      addBoxMesh(66, 4, 46, 275, 32, 75, matBrick, true, true, 'patioTable');
+      addBoxMesh(12, 30, 12, 255, 15, 75, matBrick, true);
+      addBoxMesh(12, 30, 12, 295, 15, 75, matBrick, true);
+
+      // Stone Birdbath
+      const matStone = new THREE.MeshStandardMaterial({ color: 0xaab0b5, roughness: 0.75 });
+      const bathPed = new THREE.Mesh(new THREE.CylinderGeometry(4, 6, 24, 14), matStone);
+      bathPed.position.set(335, 12, -95);
+      const bathBowl = new THREE.Mesh(new THREE.CylinderGeometry(16, 8, 5, 18), matStone);
+      bathBowl.position.set(335, 25, -95);
+      worldGroup.add(bathPed, bathBowl);
+
+      // 2 Rotating Lawn Sprinklers
+      [[295, -25], [415, 45]].forEach(([sx, sz]) => {
+        const base = new THREE.Mesh(
+          new THREE.CylinderGeometry(4, 5, 2.5, 12),
+          new THREE.MeshStandardMaterial({ color: 0xd9a436, metalness: 0.7 })
+        );
+        base.position.set(sx, 1.3, sz);
+        worldGroup.add(base);
+        sprinklerHeads.push({ pos: new THREE.Vector3(sx, 2.5, sz), angle: Math.random() * Math.PI * 2 });
+      });
+      addSwitch(204, 38, -8, 'sprinklersActive', 'Garden Lawn Sprinklers');
+
+      // Glass Greenhouse Structure Frame (Center X=455, Z=-75, Size 96 x 54 x 74)
+      const matFrameGreen = new THREE.MeshStandardMaterial({ color: 0x2c4c34, metalness: 0.3, roughness: 0.5 });
+      [[407, -112], [503, -112], [407, -38], [503, -38]].forEach(([gx, gz]) => {
+        addBoxMesh(3.5, 48, 3.5, gx, 24, gz, matFrameGreen, true);
+      });
+      addBoxMesh(98, 3, 3, 455, 48, -112, matFrameGreen, false);
+      addBoxMesh(98, 3, 3, 455, 48, -38, matFrameGreen, false);
+      addBoxMesh(98, 3, 3, 455, 68, -75, matFrameGreen, false); // Roof ridge
+    }
+
+    buildEntireHouseAndGarden();
+
+    /* =========================================================================
+       7. 1:72 POLYSTYRENE AIRCRAFT MODEL BUILDER (PBR + ROUNDELS + PROP DISC)
+       ========================================================================= */
+    function buildAircraftMesh(airframeId, livery, isAxis = false, scaleMul = 1.0) {
+      const root = new THREE.Group();
+      const plasticMat = new THREE.MeshPhysicalMaterial({
+        color: isAxis ? 0x525e66 : livery.primary,
+        roughness: livery.metal ? 0.22 : 0.34,
+        metalness: livery.metal || 0.08,
+        clearcoat: 0.65,
+        clearcoatRoughness: 0.22
+      });
+      const accentMat = new THREE.MeshPhysicalMaterial({
+        color: isAxis ? 0xd9c236 : livery.secondary,
+        roughness: 0.38,
+        clearcoat: 0.5
+      });
+      const noseMat = new THREE.MeshPhysicalMaterial({
+        color: isAxis ? 0xe0c838 : livery.nose,
+        roughness: 0.3,
+        clearcoat: 0.7
+      });
+      const canopyMat = new THREE.MeshPhysicalMaterial({
+        color: 0xcbe8ff,
+        roughness: 0.1,
+        metalness: 0.05,
+        transparent: true,
+        opacity: 0.58
+      });
+
+      // Fuselage
+      const fuselage = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.32, 5.2, 14), plasticMat);
+      fuselage.rotation.x = Math.PI / 2;
+      fuselage.castShadow = true;
+      root.add(fuselage);
+
+      // Nose Cone
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.62, 1.35, 14), noseMat);
+      nose.rotation.x = -Math.PI / 2;
+      nose.position.z = -3.25;
+      root.add(nose);
+
+      // Main Wings (Elliptical Spitfire, Crisp Mustang, or Swept Twin-Prop Mosquito)
+      const twin = airframeId === 'mosquito' || airframeId === 'boss';
+      const wingSpan = twin ? 7.6 : 6.4;
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(wingSpan, 0.16, 1.45), plasticMat);
+      wing.position.set(0, -0.05, -0.45);
+      wing.castShadow = true;
+      root.add(wing);
+
+      // Wingtip accent stripes
+      const wingAccent = new THREE.Mesh(new THREE.BoxGeometry(wingSpan * 0.42, 0.17, 1.47), accentMat);
+      wingAccent.position.set(0, -0.05, -0.45);
+      root.add(wingAccent);
+
+      // Waterslide Roundel Decals on Upper Wings
+      const roundelTex = isAxis ? TEXTURES.roundelAxis : TEXTURES.roundelAllied;
+      const decalMat = new THREE.MeshBasicMaterial({ map: roundelTex, transparent: true, depthWrite: false });
+      [-wingSpan * 0.34, wingSpan * 0.34].forEach(wx => {
+        const dMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.05, 1.05), decalMat);
+        dMesh.rotation.x = -Math.PI / 2;
+        dMesh.position.set(wx, 0.05, -0.45);
+        root.add(dMesh);
+      });
+
+      // Bubble Canopy
+      const canopy = new THREE.Mesh(new THREE.SphereGeometry(0.48, 12, 10), canopyMat);
+      canopy.scale.set(0.85, 0.78, 1.75);
+      canopy.position.set(0, 0.48, -0.35);
+      root.add(canopy);
+
+      // Horizontal & Vertical Tail Stabilizers
+      const hStab = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.75), accentMat);
+      hStab.position.set(0, 0.12, 2.25);
+      root.add(hStab);
+
+      const vStab = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.15, 0.95), noseMat);
+      vStab.position.set(0, 0.62, 2.2);
+      root.add(vStab);
+
+      // Spinning Propellers + Translucent Blur Discs
+      const props = [];
+      const propDiscMat = new THREE.MeshBasicMaterial({
+        color: 0xdbe7f0,
+        transparent: true,
+        opacity: 0.28,
+        side: THREE.DoubleSide
+      });
+      const bladeMat = new THREE.MeshStandardMaterial({ color: 0x1a1d21, roughness: 0.4 });
+
+      if (twin) {
+        [-1.85, 1.85].forEach(nx => {
+          const nacelle = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.26, 2.1, 10), accentMat);
+          nacelle.rotation.x = Math.PI / 2;
+          nacelle.position.set(nx, -0.1, -0.8);
+          root.add(nacelle);
+
+          const pGroup = new THREE.Group();
+          pGroup.position.set(nx, -0.1, -1.9);
+          const blade = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.16, 0.05), bladeMat);
+          const blade2 = blade.clone();
+          blade2.rotation.z = Math.PI / 2;
+          const disc = new THREE.Mesh(new THREE.CircleGeometry(0.9, 16), propDiscMat);
+          pGroup.add(blade, blade2, disc);
+          root.add(pGroup);
+          props.push(pGroup);
+        });
+      } else {
+        const pGroup = new THREE.Group();
+        pGroup.position.set(0, 0, -3.95);
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.18, 0.06), bladeMat);
+        const blade2 = blade.clone();
+        blade2.rotation.z = Math.PI / 2;
+        const disc = new THREE.Mesh(new THREE.CircleGeometry(1.08, 16), propDiscMat);
+        pGroup.add(blade, blade2, disc);
+        root.add(pGroup);
+        props.push(pGroup);
+      }
+
+      root.scale.setScalar(scaleMul);
+      root.userData.props = props;
+      return root;
+    }
+
+    /* =========================================================================
+       8. PARTICLE & DESTRUCTION FX POOL (PLASTIC SHARDS, SMOKE, GLUE, STEAM)
+       ========================================================================= */
+    const particles = [];
+    const sharedBoxGeo = new THREE.BoxGeometry(0.45, 0.18, 0.35);
+    const sharedSphereGeo = new THREE.SphereGeometry(0.55, 7, 7);
+
+    function spawnParticles(pos, count, opts = {}) {
+      const {
+        color = 0xffaa33,
+        speed = 18,
+        life = 0.8,
+        size = 1.0,
+        gravity = 24,
+        isShard = false,
+        upward = 0
+      } = opts;
+
+      for (let i = 0; i < count; i++) {
+        if (particles.length > 360) {
+          const old = particles.shift();
+          scene.remove(old.mesh);
+        }
+        const mat = new THREE.MeshStandardMaterial({
+          color,
+          roughness: isShard ? 0.3 : 0.9,
+          transparent: !isShard,
+          opacity: isShard ? 1 : 0.78
+        });
+        const mesh = new THREE.Mesh(isShard ? sharedBoxGeo : sharedSphereGeo, mat);
+        mesh.position.copy(pos);
+        mesh.scale.setScalar(size * (0.65 + Math.random() * 0.7));
+        if (isShard) {
+          mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+        }
+        scene.add(mesh);
+
+        const vel = new THREE.Vector3(
+          (Math.random() - 0.5) * 2,
+          (Math.random() - 0.35) * 2,
+          (Math.random() - 0.5) * 2
+        ).normalize().multiplyScalar(speed * (0.35 + Math.random() * 0.85));
+        vel.y += upward;
+
+        particles.push({
+          mesh,
+          vel,
+          life,
+          maxLife: life,
+          gravity,
+          isShard,
+          spin: new THREE.Vector3(Math.random() * 8, Math.random() * 8, Math.random() * 8)
+        });
+      }
+    }
+
+    function updateParticles(dt) {
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.life -= dt;
+        if (p.life <= 0) {
+          scene.remove(p.mesh);
+          p.mesh.material.dispose();
+          particles.splice(i, 1);
+          continue;
+        }
+        p.vel.y -= p.gravity * dt;
+        p.mesh.position.addScaledVector(p.vel, dt);
+        if (p.mesh.position.y < 0.3) {
+          p.mesh.position.y = 0.3;
+          p.vel.y *= -0.35;
+          p.vel.x *= 0.75;
+          p.vel.z *= 0.75;
+        }
+        if (p.isShard) {
+          p.mesh.rotation.x += p.spin.x * dt;
+          p.mesh.rotation.y += p.spin.y * dt;
+        } else {
+          const t = p.life / p.maxLife;
+          p.mesh.material.opacity = t * 0.75;
+          p.mesh.scale.multiplyScalar(1 + dt * 0.85);
+        }
+      }
+    }
+
+    /* =========================================================================
+       9. PROJECTILES & ORDNANCE (PIN-GUNS, ROCKETS, GLUE BOMBS, MARBLES, SEEKERS)
+       ========================================================================= */
+    const projectiles = [];
+
+    function fireProjectile(owner, pos, dir, type, tier = 1, targetRef = null) {
+      let mesh, speed, life, damage, gravity = 0, radius = 1.8;
+
+      if (type === 'gun') {
+        const col = owner.team === 'allied' ? (tier >= 3 ? 0x67e8f9 : 0xfde047) : 0xff5252;
+        mesh = new THREE.Mesh(
+          new THREE.BoxGeometry(0.16, 0.16, 2.2),
+          new THREE.MeshBasicMaterial({ color: col })
+        );
+        speed = 195;
+        life = 1.35;
+        damage = tier === 1 ? 8 : (tier === 2 ? 11 : 15);
+      } else if (type === 'rocket') {
+        mesh = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.22, 0.28, 2.1, 8),
+          new THREE.MeshStandardMaterial({ color: 0xdc2626, emissive: 0x551100 })
+        );
+        mesh.rotation.x = Math.PI / 2;
+        speed = 132;
+        life = 2.4;
+        damage = 36 + tier * 8;
+        radius = 6.5;
+      } else if (type === 'glue') {
+        mesh = new THREE.Mesh(
+          new THREE.SphereGeometry(0.65, 10, 10),
+          new THREE.MeshPhysicalMaterial({ color: 0x22d3ee, emissive: 0x0891b2, roughness: 0.15, clearcoat: 1 })
+        );
+        speed = 76;
+        gravity = 42;
+        life = 3.2;
+        damage = 44 + tier * 10;
+        radius = 14;
+      } else if (type === 'marble') {
+        mesh = new THREE.Mesh(
+          new THREE.SphereGeometry(0.75, 14, 14),
+          new THREE.MeshPhysicalMaterial({ color: 0x34d399, roughness: 0.08, metalness: 0.15, clearcoat: 1 })
+        );
+        speed = 95;
+        gravity = 55;
+        life = 4.0;
+        damage = 48 + tier * 10;
+        radius = 4.2;
+      } else if (type === 'seeker') {
+        mesh = new THREE.Mesh(
+          new THREE.ConeGeometry(0.32, 2.2, 8),
+          new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0x881337 })
+        );
+        mesh.rotation.x = -Math.PI / 2;
+        speed = 112;
+        life = 3.4;
+        damage = 42 + tier * 9;
+        radius = 6.5;
+      } else if (type === 'flak') {
+        mesh = new THREE.Mesh(
+          new THREE.SphereGeometry(0.42, 8, 8),
+          new THREE.MeshBasicMaterial({ color: 0xff9f1c })
+        );
+        speed = 118;
+        life = 1.9;
+        damage = 11;
+      }
+
+      const holder = new THREE.Group();
+      holder.position.copy(pos);
+      holder.add(mesh);
+      const vel = dir.clone().normalize().multiplyScalar(speed);
+      holder.lookAt(pos.clone().add(vel));
+      scene.add(holder);
+
+      projectiles.push({
+        owner,
+        team: owner.team,
+        type,
+        mesh: holder,
+        vel,
+        speed,
+        life,
+        damage,
+        gravity,
+        radius,
+        bounces: type === 'marble' ? 5 : 0,
+        target: targetRef
+      });
+    }
+
+    /* =========================================================================
+       10. GAME STATE, PLAYER AIRCRAFT, AI SQUADRONS & MISSION ENTITIES
+       ========================================================================= */
+    const game = {
+      state: 'menu', // 'menu' | 'playing' | 'paused' | 'outcome'
+      mode: 'campaign', // 'campaign' | 'freeplay'
+      missionId: 1,
+      freeplaySubmode: 'explore', // 'explore' | 'skirmish'
+      skirmishCfg: { wingmen: 2, enemies: 4, skill: 1, groundAA: true, spawn: 'attic' },
+      cameraMode: 0, // 0: Chase, 1: Close Hood, 2: Wide Cinematic
+      lookBack: false,
+      pointerLocked: false,
+      time: 0,
+      kills: 0,
+      propsBroken: 0,
+      stuntRingIndex: 0,
+      stuntTimer: 0,
+      trainLaps: 0,
+      lastTrainQuadrant: 0,
+      radioCooldown: 0,
+      hitMarkerTimer: 0,
+      onWorkbench: false
+    };
+
+    const player = {
+      team: 'allied',
+      isPlayer: true,
+      alive: true,
+      respawnTimer: 0,
+      spares: 3,
+      airframeIdx: saveData.selectedAirframe || 0,
+      liveryIdx: saveData.selectedLivery || 0,
+      mesh: null,
+      pos: new THREE.Vector3(-140, 134, -83),
+      quat: new THREE.Quaternion(),
+      vel: new THREE.Vector3(0, 0, -30),
+      throttle: 0.62,
+      speed: 34,
+      hp: 100,
+      maxHp: 100,
+      leftWingHp: 100,
+      rightWingHp: 100,
+      boost: 100,
+      maxBoost: 100,
+      boosting: false,
+      sprueTier: 1,
+      selectedWep: 0,
+      ammo: [12, 8, 10, 6],
+      gunCooldown: 0,
+      secCooldown: 0,
+      lockedTarget: null,
+      invuln: 0
+    };
+
+    const aiPlanes = [];     // Both enemy & allied wingmen aircraft
+    const groundAA = [];     // Garden Gnomes & Boss/Train Flak turrets
+    let bossPlane = null;    // Level 6 "Der Kleber-König"
+
+    // Radio Chatter Helper
+    let radioTimeout = null;
+    function showRadio(speaker, text, colorClass = 'text-amber-300') {
+      const box = document.getElementById('radioChatterBox');
+      const badge = document.getElementById('radioSpeakerBadge');
+      const msg = document.getElementById('radioMessageText');
+      badge.textContent = speaker;
+      badge.className = `px-2 py-1 rounded bg-slate-900/90 border border-amber-300/50 text-[11px] font-bold whitespace-nowrap ${colorClass}`;
+      msg.textContent = text;
+      box.style.opacity = '1';
+      if (radioTimeout) clearTimeout(radioTimeout);
+      radioTimeout = setTimeout(() => { box.style.opacity = '0'; }, 4400);
+    }
+
+    /* =========================================================================
+       11. SPAWNING PICKUPS, DESTRUCTIBLE PROPS, AI PILOTS & BOSS
+       ========================================================================= */
+    function clearMissionEntities() {
+      [...aiPlanes].forEach(a => scene.remove(a.mesh));
+      aiPlanes.length = 0;
+
+      [...groundAA].forEach(g => scene.remove(g.mesh));
+      groundAA.length = 0;
+
+      [...destructibleProps].forEach(d => scene.remove(d.mesh));
+      destructibleProps.length = 0;
+
+      [...pickups].forEach(p => scene.remove(p.mesh));
+      pickups.length = 0;
+
+      [...rings].forEach(r => scene.remove(r.mesh));
+      rings.length = 0;
+
+      [...trainFlakCars].forEach(c => scene.remove(c.mesh));
+      trainFlakCars.length = 0;
+
+      [...projectiles].forEach(p => scene.remove(p.mesh));
+      projectiles.length = 0;
+
+      if (supplyTruck) {
+        scene.remove(supplyTruck.mesh);
+        supplyTruck = null;
+      }
+      bossPlane = null;
+    }
+
+    function spawnPickup(type, x, y, z, decalId = 0) {
+      const group = new THREE.Group();
+      group.position.set(x, y, z);
+      if (type === 'glue') {
+        const body = new THREE.Mesh(
+          new THREE.CylinderGeometry(1.1, 1.5, 5.2, 12),
+          new THREE.MeshStandardMaterial({ color: 0x06b6d4, emissive: 0x083344, roughness: 0.25 })
+        );
+        body.rotation.z = Math.PI / 4;
+        const cap = new THREE.Mesh(
+          new THREE.ConeGeometry(0.9, 2.0, 10),
+          new THREE.MeshStandardMaterial({ color: 0xfef08a })
+        );
+        cap.position.set(-2.3, 2.3, 0);
+        cap.rotation.z = Math.PI / 4;
+        group.add(body, cap);
+      } else if (type === 'sprue') {
+        const mat = new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0x78350f, metalness: 0.5, roughness: 0.25 });
+        const frame = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.35, 8, 4), mat);
+        frame.rotation.z = Math.PI / 4;
+        const cross1 = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.35, 0.35), mat);
+        const cross2 = new THREE.Mesh(new THREE.BoxGeometry(0.35, 4.6, 0.35), mat);
+        group.add(frame, cross1, cross2);
+      } else if (type === 'decal') {
+        const disc = new THREE.Mesh(
+          new THREE.CylinderGeometry(2.6, 2.6, 0.45, 20),
+          new THREE.MeshStandardMaterial({ map: TEXTURES.roundelAllied, emissive: 0x332200, roughness: 0.3 })
+        );
+        disc.rotation.x = Math.PI / 2;
+        group.add(disc);
+      }
+      scene.add(group);
+      pickups.push({ type, pos: new THREE.Vector3(x, y, z), mesh: group, active: true, respawn: 0, decalId });
+    }
+
+    function populateBasePickups(includeDecals = false) {
+      // Glue Repair Tubes across rooms
+      spawnPickup('glue', -75, 138, -95);
+      spawnPickup('glue', 142, 135, 35);
+      spawnPickup('glue', -145, 32, 30);
+      spawnPickup('glue', 80, 56, -55);
+      spawnPickup('glue', 320, 40, -30);
+
+      // Tech Sprues tucked in dresser drawers, under coffee table, kitchen shelf & garden
+      spawnPickup('sprue', 52, 130, -123);  // Open bedroom dresser drawer
+      spawnPickup('sprue', -106, 8, -55);   // Under living room coffee table
+      spawnPickup('sprue', 35, 42, -135);   // Kitchen counter by toaster
+      spawnPickup('sprue', 335, 32, -95);   // Above garden birdbath
+
+      // Porcelain Vases on Dining Table (shattering spawns bonus Tech Sprue!)
+      [[56, 42, -45], [102, 42, -64]].forEach(([vx, vy, vz]) => {
+        const vase = new THREE.Mesh(
+          new THREE.CylinderGeometry(2.4, 3.4, 10, 16),
+          new THREE.MeshPhysicalMaterial({ map: TEXTURES.porcelain, roughness: 0.12, clearcoat: 1.0 })
+        );
+        vase.position.set(vx, vy, vz);
+        vase.castShadow = true;
+        scene.add(vase);
+        destructibleProps.push({
+          type: 'vase',
+          name: 'Porcelain Vase',
+          mesh: vase,
+          pos: new THREE.Vector3(vx, vy, vz),
+          radius: 5.5,
+          hp: 18,
+          maxHp: 18,
+          isObjective: false
+        });
+      });
+
+      // Individually Shatterable Greenhouse Glass Panels (Zone 5)
+      const glassMat = new THREE.MeshPhysicalMaterial({
+        color: 0xbfe9ff,
+        transparent: true,
+        opacity: 0.36,
+        roughness: 0.08,
+        side: THREE.DoubleSide
+      });
+      for (let i = 0; i < 4; i++) {
+        const gx = 420 + i * 23;
+        // Front & Back Glass Walls + Roof Slopes
+        [
+          { y: 24, z: -112, rx: 0, w: 21, h: 44 },
+          { y: 24, z: -38, rx: 0, w: 21, h: 44 },
+          { y: 58, z: -93, rx: 0.48, w: 21, h: 40 },
+          { y: 58, z: -57, rx: -0.48, w: 21, h: 40 }
+        ].forEach(cfg => {
+          const pane = new THREE.Mesh(new THREE.PlaneGeometry(cfg.w, cfg.h), glassMat.clone());
+          pane.position.set(gx, cfg.y, cfg.z);
+          pane.rotation.x = cfg.rx;
+          scene.add(pane);
+          destructibleProps.push({
+            type: 'glass',
+            name: 'Greenhouse Pane',
+            mesh: pane,
+            pos: pane.position.clone(),
+            radius: 12,
+            hp: 10,
+            maxHp: 10,
+            isObjective: false
+          });
+        });
+      }
+
+      if (includeDecals) {
+        const decalSpots = [
+          [-182, 184, -140], [-145, 114, -85], [-32, 108, 78],
+          [145, 166, -117], [174, 152, 20], [52, 110, -125],
+          [-108, 7, -135], [-180, 72, 50], [-162, 62, -52],
+          [78, 12, -55], [132, 82, -136], [198, 56, -55],
+          [275, 42, 75], [455, 34, -75], [535, 45, 120]
+        ];
+        decalSpots.forEach((pt, idx) => {
+          if (!saveData.decalsFound.includes(idx)) {
+            spawnPickup('decal', pt[0], pt[1], pt[2], idx);
+          }
+        });
+      }
+    }
+
+    function spawnRing(x, y, z, rotY = 0, idx = 0) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: idx === 0 ? 0x4ade80 : 0xfacc15,
+        emissive: idx === 0 ? 0x166534 : 0x713f12,
+        roughness: 0.25
+      });
+      const mesh = new THREE.Mesh(new THREE.TorusGeometry(10.5, 0.85, 12, 28), mat);
+      mesh.position.set(x, y, z);
+      mesh.rotation.y = rotY;
+      scene.add(mesh);
+      rings.push({ mesh, pos: new THREE.Vector3(x, y, z), radius: 11.5, cleared: false, idx });
+    }
+
+    function spawnAIPlane(opts = {}) {
+      const {
+        team = 'axis',
+        x = 125, y = 164, z = -110,
+        skill = 1, // 0: Cadet, 1: Veteran, 2: Ace
+        isBoss = false,
+        airframeId = team === 'axis' ? 'mustang' : 'spitfire',
+        patrolHome = new THREE.Vector3(x, y, z),
+        respawnable = false
+      } = opts;
+
+      let mesh;
+      if (isBoss) {
+        // Giant Twin-Boom Kitbashed Flying-Wing Boss "Der Kleber-König"
+        mesh = buildAircraftMesh('boss', LIVERIES[3], true, 2.35);
+      } else {
+        const liv = team === 'allied' ? LIVERIES[0] : (skill >= 2 ? LIVERIES[3] : LIVERIES[4]);
+        mesh = buildAircraftMesh(airframeId, liv, team === 'axis', 1.0);
+      }
+      mesh.position.set(x, y, z);
+      scene.add(mesh);
+
+      const maxHp = isBoss ? 680 : (65 + skill * 28);
+      const plane = {
+        team,
+        isPlayer: false,
+        isBoss,
+        name: isBoss ? 'DER KLEBER-KÖNIG' : (team === 'allied' ? 'WINGMAN' : (skill === 2 ? 'AXIS ACE' : (skill === 1 ? 'VETERAN' : 'CADET'))),
+        skill,
+        mesh,
+        pos: new THREE.Vector3(x, y, z),
+        quat: new THREE.Quaternion(),
+        vel: new THREE.Vector3(0, 0, -32),
+        speed: isBoss ? 36 : (33 + skill * 5),
+        baseSpeed: isBoss ? 36 : (33 + skill * 5),
+        turnRate: isBoss ? 1.45 : (1.75 + skill * 0.45),
+        hp: maxHp,
+        maxHp,
+        alive: true,
+        state: 'patrol', // 'patrol' | 'pursue' | 'evade' | 'glue'
+        stateTimer: 2 + Math.random() * 3,
+        fireCooldown: 0.5,
+        turretCooldown: 1.0,
+        evadePhase: Math.random() * 6.28,
+        patrolHome: patrolHome.clone(),
+        respawnable,
+        respawnTimer: 0,
+        slowTimer: 0
+      };
+      aiPlanes.push(plane);
+      if (isBoss) bossPlane = plane;
+      return plane;
+    }
+
+    function spawnGnomeFlak(x, y, z) {
+      const g = new THREE.Group();
+      g.position.set(x, y, z);
+      const body = new THREE.Mesh(
+        new THREE.CylinderGeometry(2.2, 3.2, 7, 12),
+        new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.5 })
+      );
+      body.position.y = 3.5;
+      const beard = new THREE.Mesh(
+        new THREE.ConeGeometry(2.3, 4.5, 10),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc })
+      );
+      beard.rotation.x = Math.PI;
+      beard.position.set(0, 6.2, 1.2);
+      const hat = new THREE.Mesh(
+        new THREE.ConeGeometry(2.6, 6.5, 12),
+        new THREE.MeshStandardMaterial({ color: 0xdc2626 })
+      );
+      hat.position.y = 10.2;
+      const barrel = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.4, 0.5, 6, 8),
+        new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.7 })
+      );
+      barrel.position.set(1.8, 6.5, 2.2);
+      barrel.rotation.x = Math.PI / 3;
+      g.add(body, beard, hat, barrel);
+      scene.add(g);
+
+      groundAA.push({
+        name: 'AA Gnome Battery',
+        team: 'axis',
+        mesh: g,
+        pos: new THREE.Vector3(x, y + 5, z),
+        radius: 6.5,
+        hp: 65,
+        maxHp: 65,
+        alive: true,
+        cooldown: 1 + Math.random() * 1.5,
+        slowTimer: 0
+      });
+    }
+
+    /* =========================================================================
+       12. CONFIGURING ALL 6 CAMPAIGN LEVELS & FREE PLAY MODES
+       ========================================================================= */
+    function placePlayerAtSpawn(spawnKey) {
+      const spawns = {
+        attic:         { pos: [-140, 133, -83], yaw: -Math.PI * 0.45 },
+        bedroom:       { pos: [145, 163, -117], yaw: Math.PI * 0.25 },
+        living:        { pos: [-110, 46, 35],   yaw: 0 },
+        kitchen:       { pos: [45, 58, 25],     yaw: -0.2 },
+        kitchenWindow: { pos: [135, 56, -55],   yaw: -Math.PI / 2 },
+        garden:        { pos: [315, 66, -45],   yaw: -Math.PI / 2 }
+      };
+      const cfg = spawns[spawnKey] || spawns.attic;
+      const af = AIRFRAMES[player.airframeIdx];
+      player.pos.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
+      player.quat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), cfg.yaw);
+      player.maxHp = af.maxHp;
+      player.hp = af.maxHp;
+      player.leftWingHp = 100;
+      player.rightWingHp = 100;
+      player.maxBoost = af.boostCap;
+      player.boost = af.boostCap;
+      player.throttle = 0.58;
+      player.speed = 32;
+      player.ammo = [...af.ammo];
+      player.alive = true;
+      player.invuln = 2.0;
+      player.lockedTarget = null;
+
+      if (player.mesh) scene.remove(player.mesh);
+      player.mesh = buildAircraftMesh(af.id, LIVERIES[player.liveryIdx], false, 1.0);
+      player.mesh.position.copy(player.pos);
+      player.mesh.quaternion.copy(player.quat);
+      scene.add(player.mesh);
+    }
+
+    function startCampaignMission(levelId) {
+      sfx.init();
+      clearMissionEntities();
+      game.mode = 'campaign';
+      game.missionId = levelId;
+      game.state = 'playing';
+      game.time = 0;
+      game.kills = 0;
+      game.propsBroken = 0;
+      game.trainLaps = 0;
+      trainAngle = 0;
+      game.lastTrainQuadrant = 0;
+      player.spares = 3;
+      player.sprueTier = 1;
+
+      // Reset household switches to default active state
+      houseGadgets.fanActive = true;
+      houseGadgets.trainActive = true;
+      houseGadgets.kettleActive = true;
+      houseGadgets.fireplaceActive = true;
+      houseGadgets.sprinklersActive = true;
+
+      const m = MISSIONS.find(x => x.id === levelId);
+      placePlayerAtSpawn(m.spawn);
+      populateBasePickups(true);
+
+      document.getElementById('bossHudBar').classList.add('hidden');
+      document.getElementById('escortHudBar').classList.add('hidden');
+      document.getElementById('hudTimerBadge').classList.add('hidden');
+
+      if (levelId === 1) {
+        // LEVEL 1: WET PAINT — 5 Hobby Rings, 5 Balsa Drones, 2 Cadet Scouts
+        [
+          [-95, 146, -80, 0.4],
+          [-55, 152, -45, 0.8],
+          [-50, 142, 20, 0.1],
+          [-115, 145, 45, 1.3],
+          [-155, 150, -20, 0.2]
+        ].forEach((r, i) => spawnRing(r[0], r[1], r[2], r[3], i));
+
+        // 5 Hanging Balsa Wood Target Drones
+        [
+          [-125, 164, -40], [-72, 160, -105], [-32, 138, 62], [-152, 158, 25], [-82, 132, -10]
+        ].forEach(([dx, dy, dz]) => {
+          const drone = buildAircraftMesh('spitfire', LIVERIES[5], true, 0.85);
+          drone.position.set(dx, dy, dz);
+          scene.add(drone);
+          destructibleProps.push({
+            type: 'drone',
+            name: 'Balsa Target Drone',
+            mesh: drone,
+            pos: new THREE.Vector3(dx, dy, dz),
+            radius: 5.5,
+            hp: 20,
+            maxHp: 20,
+            isObjective: true
+          });
+        });
+
+        spawnAIPlane({ team: 'axis', x: -35, y: 65, z: 55, skill: 0, patrolHome: ROOM_NODES.attic });
+        spawnAIPlane({ team: 'axis', x: -55, y: 95, z: 45, skill: 0, patrolHome: ROOM_NODES.attic });
+        showRadio('HOBBY CONTROL', 'Welcome to 1:72 flight school! Fly through all 5 calibration rings, shatter the balsa drones, and intercept the 2 stair scouts!');
+      }
+
+      else if (levelId === 2) {
+        // LEVEL 2: TEA-TIME AMBUSH — Escort Clockwork Supply Truck across Dining Table
+        document.getElementById('escortHudBar').classList.remove('hidden');
+        const truckGroup = new THREE.Group();
+        const cab = new THREE.Mesh(
+          new THREE.BoxGeometry(5.5, 4.2, 8.5),
+          new THREE.MeshStandardMaterial({ color: 0x3f6212, roughness: 0.5 })
+        );
+        cab.position.y = 2.6;
+        const keyLoop = new THREE.Mesh(
+          new THREE.TorusGeometry(1.8, 0.35, 8, 16),
+          new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.8 })
+        );
+        keyLoop.position.set(0, 5.8, -1);
+        truckGroup.add(cab, keyLoop);
+        truckGroup.position.set(42, 37.5, -74);
+        scene.add(truckGroup);
+
+        supplyTruck = {
+          mesh: truckGroup,
+          pos: truckGroup.position,
+          hp: 160,
+          maxHp: 160,
+          progress: 0, // 0 -> 100% across table waypoints
+          waypoints: [
+            new THREE.Vector3(42, 37.5, -74),
+            new THREE.Vector3(114, 37.5, -74),
+            new THREE.Vector3(114, 37.5, -36),
+            new THREE.Vector3(42, 37.5, -36),
+            new THREE.Vector3(98, 37.5, -55)
+          ],
+          wpIdx: 1,
+          done: false,
+          keyMesh: keyLoop
+        };
+
+        spawnAIPlane({ team: 'allied', x: 55, y: 66, z: -20, skill: 1, patrolHome: ROOM_NODES.kitchen });
+        for (let i = 0; i < 4; i++) {
+          spawnAIPlane({
+            team: 'axis',
+            x: 115 + (i % 2) * 35,
+            y: 72 + i * 5,
+            z: -95 + i * 28,
+            skill: i === 3 ? 1 : 0,
+            patrolHome: ROOM_NODES.kitchen
+          });
+        }
+        showRadio('CONVOY ESCORT', 'Protect our Clockwork Supply Truck across the dining table! Shatter the blue porcelain vases for weapon Tech Sprues!');
+      }
+
+      else if (levelId === 3) {
+        // LEVEL 3: STAIRWELL SUPERIORITY — 3 Toy-Block Radars + Top-Bunk Patrol + Ceiling Fan
+        [
+          [145, 162, -100], [52, 140, -144], [176, 174, 20]
+        ].forEach(([rx, ry, rz]) => {
+          const radar = new THREE.Group();
+          radar.position.set(rx, ry, rz);
+          const block = new THREE.Mesh(
+            new THREE.BoxGeometry(6, 6, 6),
+            new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.4 })
+          );
+          const dish = new THREE.Mesh(
+            new THREE.ConeGeometry(4.2, 3, 14, 1, true),
+            new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.6, side: THREE.DoubleSide })
+          );
+          dish.position.y = 5;
+          dish.rotation.x = Math.PI * 0.7;
+          radar.add(block, dish);
+          scene.add(radar);
+          destructibleProps.push({
+            type: 'radar',
+            name: 'Toy-Block Radar',
+            mesh: radar,
+            pos: new THREE.Vector3(rx, ry, rz),
+            radius: 6.5,
+            hp: 45,
+            maxHp: 45,
+            isObjective: true
+          });
+        });
+
+        spawnAIPlane({ team: 'allied', x: -95, y: 150, z: -40, skill: 1, patrolHome: ROOM_NODES.bedroom });
+        spawnAIPlane({ team: 'axis', x: 135, y: 168, z: -115, skill: 2, patrolHome: ROOM_NODES.bedroom });
+        spawnAIPlane({ team: 'axis', x: 85, y: 148, z: 25, skill: 1, patrolHome: ROOM_NODES.bedroom });
+        spawnAIPlane({ team: 'axis', x: 40, y: 152, z: -65, skill: 1, patrolHome: ROOM_NODES.bedroom });
+        showRadio('RED LEADER', 'Bedroom Ace Patrol ahead! Shoot the glowing red wall switch by the doorway if you want to shut off that spinning ceiling fan!');
+      }
+
+      else if (levelId === 4) {
+        // LEVEL 4: EXPRESS DERAILMENT — Destroy 4 Armored Flak Cars before 4 carpet laps!
+        document.getElementById('hudTimerBadge').classList.remove('hidden');
+        for (let i = 0; i < 4; i++) {
+          const carGroup = new THREE.Group();
+          const body = new THREE.Mesh(
+            new THREE.BoxGeometry(6, 5.2, 11.5),
+            new THREE.MeshStandardMaterial({ color: 0x3f4752, metalness: 0.5, roughness: 0.4 })
+          );
+          body.position.y = 3.2;
+          const turret = new THREE.Mesh(
+            new THREE.SphereGeometry(2.3, 10, 10),
+            new THREE.MeshStandardMaterial({ color: 0x991b1b })
+          );
+          turret.position.y = 6.2;
+          carGroup.add(body, turret);
+          scene.add(carGroup);
+          trainFlakCars.push({
+            name: `Armored Flak Car #${i + 1}`,
+            mesh: carGroup,
+            pos: new THREE.Vector3(),
+            offsetAngle: -0.24 * (i + 1),
+            hp: 75,
+            maxHp: 75,
+            alive: true,
+            radius: 6.5,
+            cooldown: 1.2 + i * 0.4,
+            slowTimer: 0
+          });
+        }
+
+        spawnAIPlane({ team: 'axis', x: -135, y: 62, z: -85, skill: 1, patrolHome: ROOM_NODES.living });
+        spawnAIPlane({ team: 'axis', x: -75, y: 58, z: -20, skill: 1, patrolHome: ROOM_NODES.living });
+        sfx.playTrainWhistle();
+        showRadio('BOMBER COMMAND', 'Armored HO-Scale Flak Train rolling on the Persian rug! Bomb all 4 flak cars before 4 laps—fly through the fireplace thermal for lift!');
+      }
+
+      else if (levelId === 5) {
+        // LEVEL 5: OPERATION GLASSHOUSE — Fly out Kitchen Window, destroy 4 Gnome AA + Patrols
+        [
+          [432, 0, -90], [478, 0, -60], [365, 0, 75], [495, 0, 85]
+        ].forEach(([gx, gy, gz]) => spawnGnomeFlak(gx, gy, gz));
+
+        spawnAIPlane({ team: 'allied', x: 165, y: 56, z: -55, skill: 1, patrolHome: ROOM_NODES.garden });
+        spawnAIPlane({ team: 'axis', x: 350, y: 85, z: -40, skill: 1, patrolHome: ROOM_NODES.garden });
+        spawnAIPlane({ team: 'axis', x: 440, y: 95, z: -75, skill: 2, patrolHome: ROOM_NODES.garden });
+        spawnAIPlane({ team: 'axis', x: 390, y: 76, z: 50, skill: 1, patrolHome: ROOM_NODES.garden });
+        showRadio('FLIGHT LEAD', 'Punch out through the open Kitchen Window! Watch the lawn sprinklers and blast those AA Garden-Gnomes inside the Glasshouse!');
+      }
+
+      else if (levelId === 6) {
+        // LEVEL 6: TOTAL HOUSEHOLD WAR — Patio Supply Crates + Giant Boss "Der Kleber-König"
+        document.getElementById('bossHudBar').classList.remove('hidden');
+        [
+          [260, 38, 66], [276, 38, 82], [292, 38, 68]
+        ].forEach(([cx, cy, cz]) => {
+          const crate = new THREE.Mesh(
+            new THREE.BoxGeometry(8, 8, 8),
+            new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.6 })
+          );
+          crate.position.set(cx, cy, cz);
+          scene.add(crate);
+          destructibleProps.push({
+            type: 'crate',
+            name: 'Patio Supply Crate',
+            mesh: crate,
+            pos: new THREE.Vector3(cx, cy, cz),
+            radius: 6.5,
+            hp: 65,
+            maxHp: 65,
+            isObjective: true
+          });
+        });
+
+        spawnGnomeFlak(315, 0, 95);
+        spawnAIPlane({ team: 'allied', x: -100, y: 148, z: -50, skill: 2, patrolHome: ROOM_NODES.garden });
+        spawnAIPlane({ team: 'allied', x: 85, y: 58, z: -50, skill: 1, patrolHome: ROOM_NODES.living });
+        spawnAIPlane({ team: 'axis', x: 95, y: 150, z: -55, skill: 1, patrolHome: ROOM_NODES.attic });
+        spawnAIPlane({ team: 'axis', x: -95, y: 52, z: -45, skill: 2, patrolHome: ROOM_NODES.living });
+
+        // Giant Flying Wing Kitbash Boss!
+        spawnAIPlane({
+          team: 'axis',
+          isBoss: true,
+          x: 345, y: 92, z: -45,
+          skill: 2,
+          patrolHome: ROOM_NODES.kitchen
+        });
+        showRadio('HQ ALERT', 'Der Kleber-König is airborne! Smash the 3 Rival Patio Crates in the garden and bring down that giant twin-boom monster!');
+      }
+
+      enterFlightUI();
+    }
+
+    function startFreePlay() {
+      sfx.init();
+      clearMissionEntities();
+      game.mode = 'freeplay';
+      game.state = 'playing';
+      game.time = 0;
+      game.kills = 0;
+      game.propsBroken = 0;
+      game.stuntRingIndex = 0;
+      game.stuntTimer = 0;
+      player.spares = 99;
+      player.sprueTier = 1;
+
+      houseGadgets.fanActive = true;
+      houseGadgets.trainActive = true;
+      houseGadgets.kettleActive = true;
+      houseGadgets.fireplaceActive = true;
+      houseGadgets.sprinklersActive = true;
+
+      document.getElementById('bossHudBar').classList.add('hidden');
+      document.getElementById('escortHudBar').classList.add('hidden');
+      document.getElementById('hudTimerBadge').classList.add('hidden');
+
+      placePlayerAtSpawn(game.skirmishCfg.spawn);
+      populateBasePickups(true);
+
+      if (game.freeplaySubmode === 'explore') {
+        // 12-Ring Full-House & Garden Stunt Course
+        const course = [
+          [-95, 146, -65, 1.4],   // 1 Attic
+          [-10, 138, -60, 1.57],  // 2 Bedroom Doorway
+          [95, 148, -45, 0.3],    // 3 Under Bedroom Fan
+          [-32, 122, 52, 0],      // 4 Top of Stairwell
+          [-32, 48, 52, 0],       // 5 Bottom of Stairwell
+          [-106, 36, -52, 1.57],  // 6 Over Living Room Train Rug
+          [-10, 44, -60, 1.57],   // 7 Dining Archway
+          [78, 17, -55, 1.57],    // 8 UNDER the Giant Oak Dining Table!
+          [200, 56, -55, 1.57],   // 9 Out the Open Kitchen Window!
+          [335, 58, -55, 1.2],    // 10 Over Garden Sprinklers
+          [455, 28, -75, 0],      // 11 Right through the Glasshouse!
+          [265, 62, -55, 1.57]    // 12 Return Sprint
+        ];
+        course.forEach((c, i) => spawnRing(c[0], c[1], c[2], c[3], i));
+        showRadio('OPEN HOUSE', 'Free Exploration active! Hunt all 15 Paint Decals, shoot red room switches, or fly the 12-Ring Full-House Stunt Course!');
+      } else {
+        // Dynamic Skirmish Sandbox
+        const zones = ['attic', 'bedroom', 'living', 'kitchen', 'garden'];
+        for (let i = 0; i < game.skirmishCfg.wingmen; i++) {
+          const nd = ROOM_NODES[zones[i % zones.length]];
+          spawnAIPlane({
+            team: 'allied',
+            x: nd.x + (Math.random() - 0.5) * 35,
+            y: nd.y + 8,
+            z: nd.z + (Math.random() - 0.5) * 35,
+            skill: game.skirmishCfg.skill,
+            patrolHome: nd,
+            respawnable: true
+          });
+        }
+        for (let i = 0; i < game.skirmishCfg.enemies; i++) {
+          const nd = ROOM_NODES[zones[(i + 1) % zones.length]];
+          spawnAIPlane({
+            team: 'axis',
+            x: nd.x + (Math.random() - 0.5) * 40,
+            y: nd.y + 10,
+            z: nd.z + (Math.random() - 0.5) * 40,
+            skill: game.skirmishCfg.skill,
+            patrolHome: nd,
+            respawnable: true
+          });
+        }
+        if (game.skirmishCfg.groundAA) {
+          spawnGnomeFlak(430, 0, -85);
+          spawnGnomeFlak(360, 0, 70);
+        }
+        showRadio('SKIRMISH HQ', 'Dynamic Household Skirmish live! Dogfight room-to-room and land on the Attic Hobby Workbench anytime to rearm!');
+      }
+
+      enterFlightUI();
+    }
+
+    function enterFlightUI() {
+      document.getElementById('menuOverlay').classList.add('hidden');
+      document.getElementById('pauseModal').classList.add('hidden');
+      document.getElementById('outcomeModal').classList.add('hidden');
+      document.getElementById('hudLayer').classList.remove('hidden');
+      updateWeaponHud();
+    }
+
+    /* =========================================================================
+       13. PC KEYBOARD + MOUSE VIRTUAL INSTRUCTOR INPUT HANDLING
+       ========================================================================= */
+    const keys = {};
+    const mouse = {
+      aimX: 0, // Normalized -1 .. +1 Virtual Instructor cursor offset
+      aimY: 0,
+      firingPrimary: false,
+      firingSecondary: false
+    };
+
+    window.addEventListener('keydown', (e) => {
+      keys[e.code] = true;
+      if (game.state === 'playing') {
+        if (e.code === 'Digit1') selectWeapon(0);
+        if (e.code === 'Digit2') selectWeapon(1);
+        if (e.code === 'Digit3') selectWeapon(2);
+        if (e.code === 'Digit4') selectWeapon(3);
+        if (e.code === 'KeyC') game.cameraMode = (game.cameraMode + 1) % 3;
+        if (e.code === 'KeyV') game.lookBack = true;
+        if (e.code === 'KeyT') cycleTargetLock();
+        if (e.code === 'KeyM' || e.code === 'Tab') {
+          e.preventDefault();
+          togglePointerLock();
+        }
+        if (e.code === 'KeyP' || e.code === 'KeyH') togglePauseModal();
+        if (e.code === 'KeyR' && game.onWorkbench) togglePauseModal(true);
+      } else if (game.state === 'paused' && (e.code === 'KeyP' || e.code === 'KeyH' || e.code === 'Escape')) {
+        togglePauseModal();
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      keys[e.code] = false;
+      if (e.code === 'KeyV') game.lookBack = false;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (game.state !== 'playing') return;
+      if (document.pointerLockElement === canvas) {
+        mouse.aimX = THREE.MathUtils.clamp(mouse.aimX + e.movementX * 0.0022, -0.85, 0.85);
+        mouse.aimY = THREE.MathUtils.clamp(mouse.aimY + e.movementY * 0.0022, -0.80, 0.80);
+      } else {
+        mouse.aimX = THREE.MathUtils.clamp((e.clientX / window.innerWidth) * 2 - 1, -0.9, 0.9);
+        mouse.aimY = THREE.MathUtils.clamp((e.clientY / window.innerHeight) * 2 - 1, -0.85, 0.85);
+      }
+    });
+
+    canvas.addEventListener('mousedown', (e) => {
+      if (game.state !== 'playing') return;
+      sfx.init();
+      if (e.button === 0) mouse.firingPrimary = true;
+      if (e.button === 2) {
+        e.preventDefault();
+        mouse.firingSecondary = true;
+      }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (e.button === 0) mouse.firingPrimary = false;
+      if (e.button === 2) mouse.firingSecondary = false;
+    });
+
+    window.addEventListener('contextmenu', (e) => {
+      if (game.state === 'playing') e.preventDefault();
+    });
+
+    window.addEventListener('wheel', (e) => {
+      if (game.state !== 'playing') return;
+      const dir = e.deltaY > 0 ? 1 : -1;
+      selectWeapon((player.selectedWep + dir + 4) % 4);
+    });
+
+    document.addEventListener('pointerlockchange', () => {
+      game.pointerLocked = (document.pointerLockElement === canvas);
+      const btn = document.getElementById('btnPointerLock');
+      btn.textContent = game.pointerLocked
+        ? 'STEER: MOUSE LOCKED ([M] OR ESC TO RELEASE)'
+        : 'STEER: VIRTUAL CURSOR (CLICK OR [M] FOR MOUSE LOCK)';
+    });
+
+    function togglePointerLock() {
+      if (document.pointerLockElement === canvas) {
+        document.exitPointerLock();
+      } else if (canvas.requestPointerLock) {
+        try { canvas.requestPointerLock(); } catch (err) {}
+      }
+    }
+
+    function selectWeapon(idx) {
+      player.selectedWep = idx;
+      updateWeaponHud();
+    }
+
+    function cycleTargetLock() {
+      const candidates = [];
+      aiPlanes.forEach(a => { if (a.alive && a.team === 'axis') candidates.push(a); });
+      groundAA.forEach(g => { if (g.alive) candidates.push(g); });
+      trainFlakCars.forEach(c => { if (c.alive) candidates.push(c); });
+      destructibleProps.forEach(d => { if (d.isObjective && d.hp > 0) candidates.push(d); });
+
+      if (candidates.length === 0) {
+        player.lockedTarget = null;
+        return;
+      }
+      candidates.sort((a, b) => a.pos.distanceToSquared(player.pos) - b.pos.distanceToSquared(player.pos));
+      const curIdx = candidates.indexOf(player.lockedTarget);
+      player.lockedTarget = candidates[(curIdx + 1) % Math.min(candidates.length, 5)];
+      sfx.playPickup('lock');
+    }
+
+    /* =========================================================================
+       14. COLLISION, FLIGHT DYNAMICS & VIRTUAL INSTRUCTOR STEERING
+       ========================================================================= */
+    const _fwd = new THREE.Vector3();
+    const _up = new THREE.Vector3();
+    const _right = new THREE.Vector3();
+    const _tmpV = new THREE.Vector3();
+
+    function resolveSphereAABBCollisions(pos, vel, quat, radius = 2.6) {
+      let collided = false;
+      let hitSpeed = 0;
+
+      for (let i = 0; i < solidBoxes.length; i++) {
+        const b = solidBoxes[i];
+        const cx = THREE.MathUtils.clamp(pos.x, b.min.x, b.max.x);
+        const cy = THREE.MathUtils.clamp(pos.y, b.min.y, b.max.y);
+        const cz = THREE.MathUtils.clamp(pos.z, b.min.z, b.max.z);
+
+        const dx = pos.x - cx;
+        const dy = pos.y - cy;
+        const dz = pos.z - cz;
+        const distSq = dx * dx + dy * dy + dz * dz;
+
+        if (distSq < radius * radius) {
+          const dist = Math.sqrt(distSq) || 0.001;
+          let nx = dx / dist, ny = dy / dist, nz = dz / dist;
+          if (dist < 0.01) { ny = 1; nx = 0; nz = 0; }
+
+          pos.x = cx + nx * (radius + 0.08);
+          pos.y = cy + ny * (radius + 0.08);
+          pos.z = cz + nz * (radius + 0.08);
+
+          const normal = _tmpV.set(nx, ny, nz);
+          const impact = -vel.dot(normal);
+          if (impact > 0) {
+            hitSpeed = Math.max(hitSpeed, impact);
+            // Smooth glancing scrape reflection so indoor wing-brushes feel forgiving & tactile
+            vel.addScaledVector(normal, impact * 1.32);
+            if (quat && vel.lengthSq() > 4) {
+              const newDir = vel.clone().normalize();
+              const curFwd = new THREE.Vector3(0, 0, -1).applyQuaternion(quat);
+              const alignQ = new THREE.Quaternion().setFromUnitVectors(curFwd, newDir);
+              quat.slerp(alignQ.multiply(quat), 0.42);
+            }
+          }
+          collided = true;
+        }
+      }
+
+      // Outer garden sky boundary containment
+      if (pos.x > 558) { pos.x = 558; vel.x = -Math.abs(vel.x); }
+      if (pos.x < -194) { pos.x = -194; vel.x = Math.abs(vel.x); }
+      if (pos.y > 245) { pos.y = 245; vel.y = -Math.abs(vel.y); }
+      if (pos.y < 2.5) { pos.y = 2.5; if (vel.y < 0) vel.y = Math.abs(vel.y) * 0.4; }
+
+      return { collided, hitSpeed };
+    }
+
+    function applyPlayerDamage(amount, side = 'center') {
+      if (player.invuln > 0 || !player.alive) return;
+      player.hp = Math.max(0, player.hp - amount);
+      if (side === 'left' || (side === 'random' && Math.random() < 0.5)) {
+        player.leftWingHp = Math.max(10, player.leftWingHp - amount * 1.15);
+      } else if (side === 'right' || side === 'random') {
+        player.rightWingHp = Math.max(10, player.rightWingHp - amount * 1.15);
+      }
+      sfx.playPlasticClack(amount > 16);
+      spawnParticles(player.pos, 7, {
+        color: LIVERIES[player.liveryIdx].primary,
+        speed: 22,
+        life: 0.7,
+        isShard: true
+      });
+
+      if (player.hp <= 0) {
+        player.alive = false;
+        player.respawnTimer = 2.4;
+        player.mesh.visible = false;
+        sfx.playExplosion();
+        spawnParticles(player.pos, 32, {
+          color: LIVERIES[player.liveryIdx].primary,
+          speed: 38,
+          life: 1.3,
+          size: 1.5,
+          isShard: true
+        });
+        spawnParticles(player.pos, 14, { color: 0xd1d5db, speed: 14, life: 1.1, size: 2.2, gravity: -4 });
+
+        if (game.mode === 'campaign') {
+          player.spares--;
+          if (player.spares < 0) {
+            setTimeout(() => finishMission(false, 'All 1:72 airframes shattered in action!'), 1200);
+          } else {
+            showRadio('WORKBENCH CREW', `Polystyrene airframe lost! Gluing spare airframe (${player.spares} remaining)...`, 'text-rose-300');
+          }
+        } else {
+          showRadio('WORKBENCH CREW', 'Airframe snapped! Launching fresh kit from the spawn pad...', 'text-amber-300');
+        }
+      }
+    }
+
+    function updatePlayerFlight(dt) {
+      if (!player.alive) {
+        sfx.setEngineFlight(false, 0, false, false);
+        if (player.spares >= 0 || game.mode === 'freeplay') {
+          player.respawnTimer -= dt;
+          if (player.respawnTimer <= 0 && game.state === 'playing') {
+            const m = MISSIONS.find(x => x.id === game.missionId);
+            placePlayerAtSpawn(game.mode === 'campaign' ? m.spawn : game.skirmishCfg.spawn);
+            player.mesh.visible = true;
+          }
+        }
+        return;
+      }
+
+      if (player.invuln > 0) player.invuln -= dt;
+      const af = AIRFRAMES[player.airframeIdx];
+
+      // 1. Throttle & Overdrive Boost
+      if (keys['KeyW'] || keys['ArrowUp']) player.throttle = Math.min(1.0, player.throttle + 0.55 * dt);
+      if (keys['KeyS'] || keys['ArrowDown']) player.throttle = Math.max(0.08, player.throttle - 0.65 * dt);
+
+      player.boosting = !!(keys['ShiftLeft'] || keys['ShiftRight']) && player.boost > 2;
+      if (player.boosting) {
+        player.boost = Math.max(0, player.boost - 30 * dt);
+      } else {
+        player.boost = Math.min(player.maxBoost, player.boost + 13 * dt);
+      }
+
+      // Check Workbench Landing Pad Proximity (Attic Cutting Mat X [-170..-110], Y [127..136], Z [-101..-65])
+      const nearPad = player.pos.x > -172 && player.pos.x < -108 &&
+                      player.pos.y > 127 && player.pos.y < 139 &&
+                      player.pos.z > -103 && player.pos.z < -63 &&
+                      player.throttle < 0.45;
+      game.onWorkbench = nearPad;
+      document.getElementById('workbenchPrompt').classList.toggle('hidden', !nearPad);
+      if (nearPad) {
+        player.hp = Math.min(player.maxHp, player.hp + 45 * dt);
+        player.leftWingHp = Math.min(100, player.leftWingHp + 55 * dt);
+        player.rightWingHp = Math.min(100, player.rightWingHp + 55 * dt);
+        player.ammo = [...af.ammo];
+      }
+
+      const targetSpeed = THREE.MathUtils.lerp(af.minSpeed, af.maxSpeed, player.throttle) + (player.boosting ? 22 : 0);
+      player.speed = THREE.MathUtils.lerp(player.speed, targetSpeed, 3.4 * dt);
+
+      // Low-throttle flaps bonus increases indoor cornering agility
+      const flapsTurnBonus = player.throttle < 0.35 ? 1.24 : 1.0;
+
+      // 2. Virtual Instructor Mouse-Aim + Keyboard Override
+      // Compute world-space aim ray from camera through Virtual Aim Cursor
+      const aimRay = new THREE.Raycaster();
+      aimRay.setFromCamera(new THREE.Vector2(mouse.aimX, -mouse.aimY), camera);
+      const desiredAimPoint = aimRay.ray.origin.clone().addScaledVector(aimRay.ray.direction, 130);
+      const desiredDir = desiredAimPoint.sub(player.pos).normalize();
+
+      // Convert desiredDir into plane's local space to compute smooth pitch, yaw & natural bank
+      const invQ = player.quat.clone().invert();
+      const localTarget = desiredDir.clone().applyQuaternion(invQ);
+
+      // Local forward is -Z: right is +X, up is +Y
+      const yawErr = Math.atan2(localTarget.x, -localTarget.z);
+      const pitchErr = Math.atan2(localTarget.y, Math.hypot(localTarget.x, localTarget.z));
+
+      let pitchInput = THREE.MathUtils.clamp(pitchErr * 2.3, -1, 1);
+      let yawInput = THREE.MathUtils.clamp(-yawErr * 1.45, -1, 1);
+
+      if (keys['KeyQ']) yawInput += 0.75;
+      if (keys['KeyE']) yawInput -= 0.75;
+
+      // Asymmetric damaged wing subtle pull
+      const wingAsym = (player.rightWingHp - player.leftWingHp) * 0.0045;
+
+      // Auto-bank into turns unless player holds A/D manual knife-edge roll override
+      const worldUpLocal = new THREE.Vector3(0, 1, 0).applyQuaternion(invQ);
+      const currentBankAngle = Math.atan2(worldUpLocal.x, worldUpLocal.y); // 0 when level
+      let rollInput = wingAsym;
+
+      if (keys['KeyA'] || keys['ArrowLeft']) {
+        rollInput = 1.0;
+      } else if (keys['KeyD'] || keys['ArrowRight']) {
+        rollInput = -1.0;
+      } else {
+        const desiredBank = THREE.MathUtils.clamp(-yawErr * 1.45, -0.95, 0.95);
+        rollInput += THREE.MathUtils.clamp((desiredBank - currentBankAngle) * 2.4, -1, 1);
+      }
+
+      // Apply local angular velocities cleanly via Quaternion multiplication (zero gimbal lock!)
+      const turnMul = af.turnRate * flapsTurnBonus;
+      const qPitch = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), pitchInput * turnMul * dt);
+      const qYaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yawInput * turnMul * 0.78 * dt);
+      const qRoll = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), rollInput * af.rollRate * dt);
+
+      player.quat.multiply(qRoll).multiply(qPitch).multiply(qYaw).normalize();
+
+      if (game.pointerLocked) {
+        // Gentle centering decay in pointer-lock mode so holding steady levels out smoothly
+        mouse.aimX *= Math.pow(0.58, dt);
+        mouse.aimY *= Math.pow(0.58, dt);
+      }
+
+      // 3. Velocity, Household Updrafts (Fireplace, Kettle Steam, Sprinklers, Garden Wind)
+      _fwd.set(0, 0, -1).applyQuaternion(player.quat);
+      player.vel.copy(_fwd).multiplyScalar(player.speed);
+
+      // Living Room Fireplace Thermal Updraft (X [-178..-136], Z [-78..-26], Y [0..82])
+      if (houseGadgets.fireplaceActive &&
+          player.pos.x > -178 && player.pos.x < -136 &&
+          player.pos.z > -78 && player.pos.z < -26 && player.pos.y < 85) {
+        player.vel.y += 24;
+        player.boost = Math.min(player.maxBoost, player.boost + 38 * dt);
+      }
+
+      // Boiling Kettle Steam Jet (X [118..146], Z [-150..-122], Y [34..96])
+      if (houseGadgets.kettleActive &&
+          player.pos.x > 118 && player.pos.x < 146 &&
+          player.pos.z > -150 && player.pos.z < -122 &&
+          player.pos.y > 32 && player.pos.y < 96) {
+        player.vel.y += 32;
+      }
+
+      // Outdoor Backyard Crosswind & Rotating Lawn Sprinkler Jets
+      const inGarden = player.pos.x > 205;
+      document.getElementById('hudWindBadge').classList.toggle('hidden', !inGarden);
+      if (inGarden) {
+        player.vel.z += Math.sin(game.time * 0.6) * 3.8;
+        if (houseGadgets.sprinklersActive) {
+          sprinklerHeads.forEach(sp => {
+            const dx = player.pos.x - sp.pos.x;
+            const dz = player.pos.z - sp.pos.z;
+            if (dx * dx + dz * dz < 26 * 26 && player.pos.y < 42) {
+              player.vel.y += 14;
+              player.vel.x += Math.cos(sp.angle) * 14;
+              player.vel.z += Math.sin(sp.angle) * 14;
+            }
+          });
+        }
+      }
+
+      player.pos.addScaledVector(player.vel, dt);
+
+      // 4. Household Wall, Floor & Furniture Collision + Ceiling Fan Hazard
+      const col = resolveSphereAABBCollisions(player.pos, player.vel, player.quat, 2.5);
+      if (col.collided && col.hitSpeed > 19) {
+        applyPlayerDamage((col.hitSpeed - 17) * 0.85, 'random');
+      }
+
+      // Bedroom Spinning Ceiling Fan Blade Check
+      if (houseGadgets.fanActive && ceilingFanBlades) {
+        const fdx = player.pos.x - 92;
+        const fdz = player.pos.z - (-42);
+        if (Math.abs(player.pos.y - 185) < 4.2 && (fdx * fdx + fdz * fdz) < 34 * 34) {
+          applyPlayerDamage(28, 'random');
+          player.pos.y -= 7;
+          showRadio('WATCH OUT!', 'Clipped the spinning bedroom ceiling fan! Shoot the red wall switch to turn it off!', 'text-rose-300');
+        }
+      }
+
+      // Update Visual Mesh, Prop Spin & Smoke Trail
+      player.mesh.position.copy(player.pos);
+      player.mesh.quaternion.copy(player.quat);
+      player.mesh.userData.props.forEach(p => { p.rotation.z += (28 + player.throttle * 35) * dt; });
+
+      if (player.boosting && Math.random() < 0.65) {
+        const tailPos = player.pos.clone().addScaledVector(_fwd, -3.2);
+        spawnParticles(tailPos, 1, { color: 0x38bdf8, speed: 5, life: 0.25, size: 0.65, gravity: 0 });
+      }
+      if (player.hp < player.maxHp * 0.55 && Math.random() < 0.45) {
+        spawnParticles(player.pos, 1, { color: 0x9ca3af, speed: 4, life: 0.65, size: 1.1, gravity: -5 });
+      }
+
+      sfx.setEngineFlight(true, player.throttle, player.boosting, af.twinProp);
+
+      // 5. Weapons Firing (Pin-Guns & Secondary Ordnance)
+      player.gunCooldown -= dt;
+      player.secCooldown -= dt;
+      muzzleFlashLight.intensity = Math.max(0, muzzleFlashLight.intensity - 18 * dt);
+
+      if ((mouse.firingPrimary || keys['Space']) && player.gunCooldown <= 0) {
+        const rate = player.sprueTier === 1 ? 0.105 : (player.sprueTier === 2 ? 0.085 : 0.068);
+        player.gunCooldown = rate;
+        _right.set(1, 0, 0).applyQuaternion(player.quat);
+        const offsets = player.sprueTier >= 2 ? [-1.5, -0.7, 0.7, 1.5] : [-1.1, 1.1];
+        offsets.forEach(ox => {
+          const pPos = player.pos.clone().addScaledVector(_fwd, 2.6).addScaledVector(_right, ox);
+          fireProjectile(player, pPos, _fwd, 'gun', player.sprueTier);
+        });
+        muzzleFlashLight.position.copy(player.pos).addScaledVector(_fwd, 3.5);
+        muzzleFlashLight.intensity = 1.8;
+        sfx.playGun(player.sprueTier);
+      }
+
+      if ((mouse.firingSecondary || keys['KeyF']) && player.secCooldown <= 0) {
+        const w = player.selectedWep;
+        if (player.ammo[w] > 0) {
+          player.ammo[w]--;
+          player.secCooldown = 0.48;
+          const launchPos = player.pos.clone().addScaledVector(_fwd, 2.5).add(new THREE.Vector3(0, -0.6, 0));
+          const types = ['rocket', 'glue', 'marble', 'seeker'];
+          const tType = types[w];
+          let lock = player.lockedTarget;
+          if (tType === 'seeker' && (!lock || lock.hp <= 0 || lock.alive === false)) {
+            cycleTargetLock();
+            lock = player.lockedTarget;
+          }
+          fireProjectile(player, launchPos, _fwd, tType, player.sprueTier, lock);
+          if (tType === 'glue') sfx.playGlueSplat();
+          else sfx.playRocket(tType === 'seeker');
+          updateWeaponHud();
+        }
+        mouse.firingSecondary = false;
+      }
+    }
+
+    /* =========================================================================
+       15. THREE-LAYER INDOOR OPPONENT & WINGMAN AI
+       ========================================================================= */
+    function updateAISquadrons(dt) {
+      aiPlanes.forEach(ai => {
+        if (!ai.alive) {
+          if (ai.respawnable) {
+            ai.respawnTimer -= dt;
+            if (ai.respawnTimer <= 0) {
+              ai.hp = ai.maxHp;
+              ai.alive = true;
+              ai.pos.copy(ai.patrolHome).add(new THREE.Vector3((Math.random() - 0.5) * 25, 8, (Math.random() - 0.5) * 25));
+              ai.mesh.visible = true;
+            }
+          }
+          return;
+        }
+
+        if (ai.slowTimer > 0) ai.slowTimer -= dt;
+        ai.stateTimer -= dt;
+
+        // 1. Target Acquisition
+        let target = null;
+        let bestDist = Infinity;
+        if (ai.team === 'axis') {
+          if (player.alive) {
+            target = player;
+            bestDist = ai.pos.distanceTo(player.pos);
+          }
+          // Level 2 Dive-bombers prioritize Supply Truck occasionally
+          if (supplyTruck && !supplyTruck.done && supplyTruck.hp > 0 && (ai.skill === 0 || bestDist > 95)) {
+            target = supplyTruck;
+            bestDist = ai.pos.distanceTo(supplyTruck.pos);
+          }
+          aiPlanes.forEach(other => {
+            if (other.alive && other.team === 'allied') {
+              const d = ai.pos.distanceTo(other.pos);
+              if (d < bestDist * 0.8) { target = other; bestDist = d; }
+            }
+          });
+        } else {
+          // Allied Wingman targets nearest Axis fighter
+          aiPlanes.forEach(other => {
+            if (other.alive && other.team === 'axis') {
+              const d = ai.pos.distanceTo(other.pos);
+              if (d < bestDist) { target = other; bestDist = d; }
+            }
+          });
+        }
+
+        // 2. Tactical State Transitions (Patrol, Pursue, Evade, Glue-Retreat)
+        if (!ai.isBoss && ai.hp < ai.maxHp * 0.35 && pickups.some(p => p.type === 'glue' && p.active)) {
+          ai.state = 'glue';
+        } else if (ai.stateTimer <= 0) {
+          if (target) {
+            ai.state = (ai.state === 'pursue' && Math.random() < 0.25) ? 'evade' : 'pursue';
+          } else {
+            ai.state = 'patrol';
+          }
+          ai.stateTimer = 2.5 + Math.random() * 3.0;
+        }
+
+        // 3. Macro Room-Portal Waypoint Calculation
+        let goalPos = ai.patrolHome.clone();
+        if (ai.state === 'glue') {
+          let bestGlue = null, gDist = Infinity;
+          pickups.forEach(p => {
+            if (p.type === 'glue' && p.active) {
+              const d = ai.pos.distanceTo(p.pos);
+              if (d < gDist) { gDist = d; bestGlue = p; }
+            }
+          });
+          if (bestGlue) goalPos = findNextPortalWaypoint(ai.pos, bestGlue.pos);
+        } else if (target) {
+          // Deflection Lead Point
+          const leadT = Math.min(0.9, bestDist / 185);
+          const leadPos = target.pos.clone();
+          if (target.vel) leadPos.addScaledVector(target.vel, leadT);
+          goalPos = findNextPortalWaypoint(ai.pos, leadPos);
+
+          if (ai.state === 'evade' && getZoneId(ai.pos) === getZoneId(target.pos)) {
+            ai.evadePhase += dt * 3.2;
+            goalPos.x += Math.cos(ai.evadePhase) * 34;
+            goalPos.y += Math.sin(ai.evadePhase * 1.4) * 14;
+            goalPos.z += Math.sin(ai.evadePhase) * 34;
+          }
+        } else {
+          goalPos.x += Math.cos(game.time * 0.45 + ai.evadePhase) * 42;
+          goalPos.z += Math.sin(game.time * 0.45 + ai.evadePhase) * 42;
+        }
+
+        // 4. Indoor Wall & Furniture Repulsive Field Steering ("Whiskers")
+        const desired = goalPos.clone().sub(ai.pos);
+        if (desired.lengthSq() < 1) desired.set(0, 0, -1);
+        desired.normalize();
+
+        const zId = getZoneId(ai.pos);
+        const repulse = new THREE.Vector3();
+        if (zId !== 'garden') {
+          // Floor & Ceiling clearance cushions within upper vs ground floor
+          const floorY = ai.pos.y >= 100 ? 108 : 8;
+          const ceilY = ai.pos.y >= 100 ? 190 : 90;
+          if (ai.pos.y < floorY + 12 && zId !== 'stairTop' && zId !== 'stairBot') repulse.y += 1.4;
+          if (ai.pos.y > ceilY - 12 && zId !== 'stairTop' && zId !== 'stairBot') repulse.y -= 1.4;
+          if (ai.pos.x < -178) repulse.x += 1.5;
+          if (ai.pos.x > 178 && zId !== 'window') repulse.x -= 1.5;
+          if (ai.pos.z < -138) repulse.z += 1.5;
+          if (ai.pos.z > 78) repulse.z -= 1.5;
+        } else {
+          if (ai.pos.y < 18) repulse.y += 1.6;
+          if (ai.pos.x > 535) repulse.x -= 1.6;
+        }
+
+        desired.addScaledVector(repulse, 0.85).normalize();
+
+        // Smooth Quaternion Bank & Turn toward desired vector
+        const aiFwd = new THREE.Vector3(0, 0, -1).applyQuaternion(ai.quat);
+        const targetQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, -1), desired);
+        ai.quat.slerp(targetQuat, Math.min(1, ai.turnRate * dt));
+
+        const spd = ai.slowTimer > 0 ? ai.baseSpeed * 0.55 : ai.baseSpeed;
+        ai.vel.copy(aiFwd).multiplyScalar(spd);
+        ai.pos.addScaledVector(ai.vel, dt);
+
+        resolveSphereAABBCollisions(ai.pos, ai.vel, ai.quat, ai.isBoss ? 5.2 : 2.5);
+
+        ai.mesh.position.copy(ai.pos);
+        ai.mesh.quaternion.copy(ai.quat);
+        ai.mesh.userData.props.forEach(p => { p.rotation.z += 38 * dt; });
+
+        if (ai.hp < ai.maxHp * 0.5 && Math.random() < 0.35) {
+          spawnParticles(ai.pos, 1, { color: 0x6b7280, speed: 4, life: 0.55, size: 1.0, gravity: -4 });
+        }
+
+        // 5. Lead-Pursuit Burst Firing + Boss Dorsal Flak Turret
+        ai.fireCooldown -= dt;
+        if (target && ai.fireCooldown <= 0 && bestDist < 145) {
+          const toTgt = target.pos.clone().sub(ai.pos).normalize();
+          const align = aiFwd.dot(toTgt);
+          if (align > 0.88) {
+            ai.fireCooldown = ai.skill === 2 ? 0.22 : (ai.skill === 1 ? 0.34 : 0.52);
+            // Slight angular scatter so AI feels exciting rather than robotic
+            toTgt.x += (Math.random() - 0.5) * 0.07;
+            toTgt.y += (Math.random() - 0.5) * 0.07;
+            toTgt.z += (Math.random() - 0.5) * 0.07;
+            fireProjectile(ai, ai.pos.clone().addScaledVector(aiFwd, 3.2), toTgt, 'gun', 1);
+          }
+        }
+
+        if (ai.isBoss && player.alive) {
+          ai.turretCooldown -= dt;
+          const dPlayer = ai.pos.distanceTo(player.pos);
+          if (ai.turretCooldown <= 0 && dPlayer < 175) {
+            ai.turretCooldown = 0.95;
+            const flakDir = player.pos.clone().addScaledVector(player.vel, 0.35).sub(ai.pos).normalize();
+            fireProjectile(ai, ai.pos.clone().add(new THREE.Vector3(0, 2.2, 0)), flakDir, 'flak', 1);
+          }
+        }
+      });
+    }
+
+    /* =========================================================================
+       16. HOUSEHOLD GADGETS, TRAIN, CONVOY, PROJECTILES & OBJECTIVES UPDATE
+       ========================================================================= */
+    function damageAIPlane(ai, dmg, byPlayer = false, isGlue = false) {
+      if (!ai.alive) return;
+      ai.hp -= dmg;
+      if (isGlue) ai.slowTimer = 4.5;
+      if (byPlayer) game.hitMarkerTimer = 0.18;
+      spawnParticles(ai.pos, 5, { color: ai.team === 'axis' ? 0x64748b : 0x4b6344, speed: 18, life: 0.55, isShard: true });
+
+      if (ai.hp <= 0) {
+        ai.alive = false;
+        ai.mesh.visible = false;
+        ai.respawnTimer = 7.0;
+        if (byPlayer && ai.team === 'axis') game.kills++;
+        sfx.playExplosion();
+        spawnParticles(ai.pos, ai.isBoss ? 55 : 24, {
+          color: ai.isBoss ? 0xb82525 : 0x525e66,
+          speed: ai.isBoss ? 48 : 32,
+          life: 1.25,
+          size: ai.isBoss ? 2.0 : 1.2,
+          isShard: true
+        });
+        if (ai.isBoss) {
+          showRadio('VICTORY!', 'Der Kleber-König snapped in half! Magnificent flying, Ace!', 'text-emerald-300');
+        } else if (byPlayer && ai.team === 'axis') {
+          showRadio('WINGMAN', 'Splash one polystyrene bandit! Good shooting!', 'text-emerald-300');
+        }
+      }
+    }
+
+    function updateWorldAndProjectiles(dt) {
+      // 1. Ceiling Fan, Pull-Cord Pendulum, Fireplace Embers, Kettle Steam & Sprinklers
+      if (ceilingFanBlades && houseGadgets.fanActive) {
+        ceilingFanBlades.rotation.y += 5.4 * dt;
+      }
+      if (pullCordPendulum) {
+        pullCordPendulum.rotation.z = Math.sin(game.time * 1.9) * 0.16;
+      }
+      fireplaceLight.intensity = houseGadgets.fireplaceActive ? (1.2 + Math.sin(game.time * 13) * 0.25) : 0.1;
+      if (houseGadgets.fireplaceActive && Math.random() < 0.35) {
+        spawnParticles(new THREE.Vector3(-160 + (Math.random() - 0.5) * 18, 12, -52 + (Math.random() - 0.5) * 20), 1, {
+          color: 0xff7722, speed: 4, life: 1.1, size: 0.45, gravity: -18
+        });
+      }
+      if (houseGadgets.kettleActive && Math.random() < 0.5) {
+        spawnParticles(new THREE.Vector3(132, 46, -136), 1, {
+          color: 0xf8fafc, speed: 5, life: 0.9, size: 1.1, gravity: -26
+        });
+      }
+      if (houseGadgets.sprinklersActive) {
+        sprinklerHeads.forEach(sp => {
+          sp.angle += 2.6 * dt;
+          if (Math.random() < 0.65) {
+            const dir = new THREE.Vector3(Math.cos(sp.angle) * 18, 22, Math.sin(sp.angle) * 18);
+            const pPos = sp.pos.clone();
+            spawnParticles(pPos, 1, { color: 0x7dd3fc, speed: 3, life: 0.75, size: 0.5, gravity: 28, upward: 18 });
+            particles[particles.length - 1].vel.add(dir);
+          }
+        });
+      }
+
+      // 2. Orbiting HO-Scale Model Train & Armored Flak Cars
+      if (trainEngineGroup && houseGadgets.trainActive) {
+        const prevAngle = trainAngle;
+        trainAngle += 0.34 * dt; // ~18.5 sec per full lap (4 laps = ~74s)
+        if (Math.floor(trainAngle / (Math.PI * 2)) > Math.floor(prevAngle / (Math.PI * 2))) {
+          game.trainLaps++;
+          if (game.mode === 'campaign' && game.missionId === 4) {
+            sfx.playTrainWhistle();
+            showRadio('RAIL WATCH', `Armored Flak Train completed Lap ${game.trainLaps} of 4!`);
+          }
+        }
+
+        const placeOnTrack = (obj, ang) => {
+          const rx = 58.5, rz = 69.0;
+          const x = -106 + Math.cos(ang) * rx;
+          const z = -52 + Math.sin(ang) * rz;
+          const tx = -Math.sin(ang) * rx;
+          const tz = Math.cos(ang) * rz;
+          obj.position.set(x, 1.0, z);
+          obj.rotation.y = Math.atan2(tx, tz);
+        };
+        placeOnTrack(trainEngineGroup, trainAngle);
+
+        trainFlakCars.forEach(car => {
+          if (!car.alive) return;
+          const cAng = trainAngle + car.offsetAngle;
+          placeOnTrack(car.mesh, cAng);
+          car.pos.copy(car.mesh.position).y += 4.5;
+
+          if (car.slowTimer > 0) car.slowTimer -= dt;
+          car.cooldown -= dt;
+          if (car.cooldown <= 0 && player.alive && car.slowTimer <= 0) {
+            const d = car.pos.distanceTo(player.pos);
+            if (d < 135 && getZoneId(player.pos) === 'living') {
+              car.cooldown = 1.65;
+              const dir = player.pos.clone().sub(car.pos).normalize();
+              fireProjectile({ team: 'axis' }, car.pos.clone().add(new THREE.Vector3(0, 3, 0)), dir, 'flak', 1);
+            }
+          }
+        });
+      }
+
+      // 3. Level 2 Clockwork Supply Truck Escort Path
+      if (supplyTruck && !supplyTruck.done && supplyTruck.hp > 0) {
+        supplyTruck.keyMesh.rotation.z += 5 * dt;
+        const wp = supplyTruck.waypoints[supplyTruck.wpIdx];
+        const toWp = wp.clone().sub(supplyTruck.pos);
+        const dist = toWp.length();
+        if (dist < 2.0) {
+          supplyTruck.wpIdx++;
+          if (supplyTruck.wpIdx >= supplyTruck.waypoints.length) {
+            supplyTruck.done = true;
+            showRadio('SUPPLY CONVOY', 'Clockwork Supply Truck reached the tea-cup depot intact! Clear remaining bandits!', 'text-emerald-300');
+          }
+        } else {
+          toWp.normalize();
+          supplyTruck.pos.addScaledVector(toWp, 6.2 * dt);
+          supplyTruck.mesh.rotation.y = Math.atan2(toWp.x, toWp.z);
+        }
+      }
+
+      // 4. Garden Gnome AA Flak Batteries
+      groundAA.forEach(g => {
+        if (!g.alive) return;
+        if (g.slowTimer > 0) { g.slowTimer -= dt; return; }
+        g.cooldown -= dt;
+        if (g.cooldown <= 0 && player.alive) {
+          const d = g.pos.distanceTo(player.pos);
+          if (d < 165) {
+            g.cooldown = 1.55;
+            const dir = player.pos.clone().addScaledVector(player.vel, 0.28).sub(g.pos).normalize();
+            fireProjectile({ team: 'axis' }, g.pos.clone().add(new THREE.Vector3(0, 5, 0)), dir, 'flak', 1);
+          }
+        }
+      });
+
+      // 5. Pickups & Calibration / Stunt Rings
+      pickups.forEach(p => {
+        if (!p.active) {
+          p.respawn -= dt;
+          if (p.respawn <= 0 && p.type !== 'decal') {
+            p.active = true;
+            p.mesh.visible = true;
+          }
+          return;
+        }
+        p.mesh.rotation.y += 2.2 * dt;
+        if (player.alive && player.pos.distanceTo(p.pos) < 7.2) {
+          p.active = false;
+          p.mesh.visible = false;
+          p.respawn = 18;
+          if (p.type === 'glue') {
+            player.hp = player.maxHp;
+            player.leftWingHp = 100;
+            player.rightWingHp = 100;
+            sfx.playPickup('glue');
+            showRadio('REPAIR', 'Polystyrene Cement Tube collected! Wing fractures bonded 100%!', 'text-cyan-300');
+          } else if (p.type === 'sprue') {
+            player.sprueTier = Math.min(3, player.sprueTier + 1);
+            const af = AIRFRAMES[player.airframeIdx];
+            player.ammo = af.ammo.map((a, i) => Math.max(player.ammo[i], a));
+            sfx.playPickup('sprue');
+            updateWeaponHud();
+            showRadio('UPGRADE!', `Golden Tech Sprue collected! Weapons upgraded to TIER ${player.sprueTier} & ordnance restocked!`, 'text-amber-300');
+          } else if (p.type === 'decal') {
+            if (!saveData.decalsFound.includes(p.decalId)) {
+              saveData.decalsFound.push(p.decalId);
+              persistSave();
+            }
+            sfx.playPickup('sprue');
+            showRadio('COLLECTIBLE!', `Hidden 1954 Paint Scheme Decal (${saveData.decalsFound.length}/15) discovered!`, 'text-amber-300');
+          }
+        }
+        // AI Glue Retreat pickup
+        if (p.active && p.type === 'glue') {
+          aiPlanes.forEach(ai => {
+            if (ai.alive && ai.hp < ai.maxHp && ai.pos.distanceTo(p.pos) < 7.0) {
+              p.active = false; p.mesh.visible = false; p.respawn = 20;
+              ai.hp = ai.maxHp;
+            }
+          });
+        }
+      });
+
+      rings.forEach((r, idx) => {
+        if (r.cleared) return;
+        r.mesh.rotation.z += 0.8 * dt;
+        if (player.alive && player.pos.distanceTo(r.pos) < r.radius) {
+          if (game.mode === 'freeplay' && idx !== game.stuntRingIndex) return;
+          r.cleared = true;
+          r.mesh.visible = false;
+          sfx.playPickup('sprue');
+          if (game.mode === 'freeplay') {
+            game.stuntRingIndex++;
+            if (rings[game.stuntRingIndex]) {
+              rings[game.stuntRingIndex].mesh.material.color.setHex(0x4ade80);
+            } else {
+              showRadio('STUNT COURSE!', `All 12 Full-House Stunt Rings cleared in ${game.time.toFixed(1)}s! Resetting course...`, 'text-emerald-300');
+              rings.forEach((rg, j) => {
+                rg.cleared = false;
+                rg.mesh.visible = true;
+                rg.mesh.material.color.setHex(j === 0 ? 0x4ade80 : 0xfacc15);
+              });
+              game.stuntRingIndex = 0;
+            }
+          }
+        }
+      });
+
+      // 6. Room Switch Cooldowns & Projectile Updates
+      roomSwitches.forEach(sw => { if (sw.cooldown > 0) sw.cooldown -= dt; });
+
+      for (let i = projectiles.length - 1; i >= 0; i--) {
+        const pr = projectiles[i];
+        pr.life -= dt;
+        if (pr.life <= 0) {
+          scene.remove(pr.mesh);
+          projectiles.splice(i, 1);
+          continue;
+        }
+
+        // Bottle-Rocket Seeker Homing Guidance
+        if (pr.type === 'seeker' && pr.target && pr.target.hp > 0 && pr.target.alive !== false) {
+          const desired = pr.target.pos.clone().sub(pr.mesh.position).normalize().multiplyScalar(pr.speed);
+          pr.vel.lerp(desired, Math.min(1, 6.2 * dt)).normalize().multiplyScalar(pr.speed);
+        }
+
+        if (pr.gravity) pr.vel.y -= pr.gravity * dt;
+        pr.mesh.position.addScaledVector(pr.vel, dt);
+        pr.mesh.lookAt(pr.mesh.position.clone().add(pr.vel));
+
+        if (pr.type === 'rocket' || pr.type === 'seeker') {
+          if (Math.random() < 0.6) {
+            spawnParticles(pr.mesh.position, 1, { color: 0xfde047, speed: 3, life: 0.22, size: 0.5, gravity: 0 });
+          }
+        }
+
+        let exploded = false;
+        const pPos = pr.mesh.position;
+
+        // Interactive Red Room Switches
+        if (pr.owner === player) {
+          for (const sw of roomSwitches) {
+            if (sw.cooldown <= 0 && pPos.distanceTo(sw.pos) < sw.radius) {
+              sw.cooldown = 0.8;
+              houseGadgets[sw.gadgetKey] = !houseGadgets[sw.gadgetKey];
+              const on = houseGadgets[sw.gadgetKey];
+              sw.btnMesh.material.color.setHex(on ? 0xff2e2e : 0x22c55e);
+              sw.btnMesh.material.emissive.setHex(on ? 0xaa1111 : 0x14532d);
+              sfx.playPickup('lock');
+              showRadio('SWITCH HIT!', `${sw.label} toggled ${on ? 'ON' : 'OFF'}!`, 'text-emerald-300');
+              exploded = true;
+              break;
+            }
+          }
+        }
+
+        // Hit AI Planes
+        if (!exploded) {
+          for (const ai of aiPlanes) {
+            if (!ai.alive || ai.team === pr.team) continue;
+            const hitR = (ai.isBoss ? 7.2 : 3.8) + (pr.type === 'gun' ? 0 : 1.6);
+            if (pPos.distanceTo(ai.pos) < hitR) {
+              damageAIPlane(ai, pr.damage, pr.owner === player, pr.type === 'glue');
+              exploded = true;
+              break;
+            }
+          }
+        }
+
+        // Hit Player
+        if (!exploded && pr.team === 'axis' && player.alive) {
+          if (pPos.distanceTo(player.pos) < 3.6) {
+            applyPlayerDamage(pr.damage, 'random');
+            exploded = true;
+          }
+        }
+
+        // Hit Level 2 Supply Truck
+        if (!exploded && pr.team === 'axis' && supplyTruck && !supplyTruck.done && supplyTruck.hp > 0) {
+          if (pPos.distanceTo(supplyTruck.pos) < 6.0) {
+            supplyTruck.hp = Math.max(0, supplyTruck.hp - pr.damage * 0.7);
+            exploded = true;
+            if (supplyTruck.hp <= 0) {
+              sfx.playExplosion();
+              finishMission(false, 'The Allied Clockwork Supply Truck was destroyed on the dining table!');
+            }
+          }
+        }
+
+        // Hit Ground AA Gnomes & Train Flak Cars
+        if (!exploded && pr.team === 'allied') {
+          for (const g of groundAA) {
+            if (g.alive && pPos.distanceTo(g.pos) < g.radius + pr.radius * 0.4) {
+              g.hp -= pr.damage;
+              if (pr.type === 'glue') g.slowTimer = 6.0;
+              game.hitMarkerTimer = 0.18;
+              if (g.hp <= 0) {
+                g.alive = false; g.mesh.visible = false;
+                game.propsBroken++;
+                sfx.playExplosion();
+                spawnParticles(g.pos, 20, { color: 0xdc2626, speed: 28, life: 1.0, isShard: true });
+              }
+              exploded = true;
+              break;
+            }
+          }
+
+          for (const car of trainFlakCars) {
+            if (car.alive && pPos.distanceTo(car.pos) < car.radius + pr.radius * 0.4) {
+              car.hp -= pr.damage;
+              if (pr.type === 'glue') {
+                car.slowTimer = 6.0;
+              }
+              game.hitMarkerTimer = 0.18;
+              if (car.hp <= 0) {
+                car.alive = false; car.mesh.visible = false;
+                game.propsBroken++;
+                sfx.playExplosion();
+                spawnParticles(car.pos, 24, { color: 0x475569, speed: 30, life: 1.1, isShard: true });
+                showRadio('DIRECT HIT!', `${car.name} derailed in plastic splinters!`, 'text-emerald-300');
+              }
+              exploded = true;
+              break;
+            }
+          }
+
+          // Hit Destructible Props (Porcelain Vases, Balsa Drones, Radars, Glasshouse Panes, Patio Crates)
+          for (let dIdx = destructibleProps.length - 1; dIdx >= 0; dIdx--) {
+            const d = destructibleProps[dIdx];
+            if (d.hp > 0 && pPos.distanceTo(d.pos) < d.radius) {
+              d.hp -= pr.damage;
+              game.hitMarkerTimer = 0.16;
+              if (d.hp <= 0) {
+                scene.remove(d.mesh);
+                game.propsBroken++;
+                if (d.type === 'vase' || d.type === 'glass') {
+                  sfx.playShatter();
+                  spawnParticles(d.pos, 18, { color: d.type === 'vase' ? 0xdbeafe : 0xbfe9ff, speed: 24, life: 0.9, isShard: true });
+                  if (d.type === 'vase') {
+                    spawnPickup('sprue', d.pos.x, d.pos.y + 2, d.pos.z);
+                    showRadio('SECRET SPRUE!', 'Shattered porcelain vase revealed a hidden Golden Tech Sprue!', 'text-amber-300');
+                  }
+                } else {
+                  sfx.playExplosion();
+                  spawnParticles(d.pos, 20, { color: 0xd97706, speed: 26, life: 1.0, isShard: true });
+                }
+                destructibleProps.splice(dIdx, 1);
+              }
+              if (d.type !== 'glass') { exploded = true; break; }
+            }
+          }
+        }
+
+        // Solid World Box Impact (Marble Bouncers bounce across floors under sofas & tables!)
+        if (!exploded) {
+          for (let bIdx = 0; bIdx < solidBoxes.length; bIdx++) {
+            const b = solidBoxes[bIdx];
+            if (pPos.x > b.min.x && pPos.x < b.max.x &&
+                pPos.y > b.min.y && pPos.y < b.max.y &&
+                pPos.z > b.min.z && pPos.z < b.max.z) {
+              if (pr.bounces > 0) {
+                pr.bounces--;
+                pr.vel.y = Math.abs(pr.vel.y) * 0.78 + 10;
+                pPos.y = b.max.y + 0.9;
+                sfx.playPlasticClack(false);
+              } else {
+                exploded = true;
+              }
+              break;
+            }
+          }
+        }
+
+        if (exploded) {
+          if (pr.type === 'glue') {
+            sfx.playGlueSplat();
+            spawnParticles(pPos, 18, { color: 0x22d3ee, speed: 18, life: 0.85, size: 1.2 });
+            // Splash damage on nearby ground targets
+            groundAA.forEach(g => {
+              if (g.alive && g.pos.distanceTo(pPos) < pr.radius) { g.hp -= pr.damage * 0.7; g.slowTimer = 6; }
+            });
+            trainFlakCars.forEach(c => {
+              if (c.alive && c.pos.distanceTo(pPos) < pr.radius) {
+                c.hp -= pr.damage * 0.75; c.slowTimer = 6;
+                if (c.hp <= 0) { c.alive = false; c.mesh.visible = false; sfx.playExplosion(); }
+              }
+            });
+          } else if (pr.type === 'rocket' || pr.type === 'seeker') {
+            sfx.playPlasticClack(true);
+            spawnParticles(pPos, 12, { color: 0xf97316, speed: 20, life: 0.55, size: 0.9 });
+          } else {
+            spawnParticles(pPos, 2, { color: 0xfef08a, speed: 10, life: 0.2, size: 0.35, gravity: 0 });
+          }
+          scene.remove(pr.mesh);
+          projectiles.splice(i, 1);
+        }
+      }
+
+      // 7. Campaign Mission Win / Loss Objective Evaluation
+      if (game.mode === 'campaign' && game.state === 'playing') {
+        evaluateCampaignObjectives();
+      }
+    }
+
+    function evaluateCampaignObjectives() {
+      const id = game.missionId;
+      const enemiesLeft = aiPlanes.filter(a => a.team === 'axis' && a.alive).length;
+
+      if (id === 1) {
+        const ringsLeft = rings.filter(r => !r.cleared).length;
+        const dronesLeft = destructibleProps.filter(d => d.type === 'drone').length;
+        if (ringsLeft === 0 && dronesLeft === 0 && enemiesLeft === 0) {
+          finishMission(true, 'Attic flight calibration complete! Balsa drones shattered and stair scouts repelled.');
+        }
+      } else if (id === 2) {
+        if (supplyTruck && supplyTruck.done && enemiesLeft === 0) {
+          finishMission(true, 'The Clockwork Supply Convoy safely crossed the dining table and all Axis dive-bombers were splashed!');
+        }
+      } else if (id === 3) {
+        const radarsLeft = destructibleProps.filter(d => d.type === 'radar').length;
+        if (radarsLeft === 0 && enemiesLeft === 0) {
+          finishMission(true, 'Toy-block radar network knocked out and the Top-Bunk Bedroom Ace Patrol defeated!');
+        }
+      } else if (id === 4) {
+        const carsLeft = trainFlakCars.filter(c => c.alive).length;
+        document.getElementById('hudTimerBadge').textContent = `TRAIN LAP ${Math.min(4, game.trainLaps + 1)} / 4`;
+        if (carsLeft === 0) {
+          finishMission(true, 'All 4 armored HO-Scale Flak Cars destroyed before the train could complete its run!');
+        } else if (game.trainLaps >= 4) {
+          finishMission(false, 'The armored HO-Scale Flak Train completed 4 carpet laps and escaped into the tunnel!');
+        }
+      } else if (id === 5) {
+        const gnomesLeft = groundAA.filter(g => g.alive).length;
+        if (gnomesLeft === 0 && enemiesLeft === 0) {
+          finishMission(true, 'Backyard airspace secured! All Garden-Gnome flak batteries and outdoor patrols eliminated.');
+        }
+      } else if (id === 6) {
+        const cratesLeft = destructibleProps.filter(d => d.type === 'crate').length;
+        const bossAlive = bossPlane && bossPlane.alive;
+        if (cratesLeft === 0 && !bossAlive) {
+          finishMission(true, 'Total Household Victory! Rival Patio Base demolished and "Der Kleber-König" defeated!');
+        }
+      }
+    }
+
+    function finishMission(victory, summaryText) {
+      if (game.state === 'outcome') return;
+      game.state = 'outcome';
+      sfx.setEngineFlight(false, 0, false, false);
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+      sfx.playFanfare(victory);
+
+      let stars = 0;
+      if (victory) {
+        stars = player.spares >= 3 ? 3 : (player.spares >= 2 ? 2 : 1);
+        if (game.mode === 'campaign') {
+          saveData.stars[game.missionId] = Math.max(saveData.stars[game.missionId] || 0, stars);
+          persistSave();
+        }
+      }
+
+      document.getElementById('outcomeTitle').textContent = victory ? 'MISSION ACCOMPLISHED!' : 'SORTIE FAILED';
+      document.getElementById('outcomeTitle').className = `font-boxart text-3xl ${victory ? 'text-amber-300' : 'text-rose-400'}`;
+      document.getElementById('outcomeStars').textContent = victory ? ('★'.repeat(stars) + '☆'.repeat(3 - stars)) : '☆☆☆';
+      document.getElementById('outcomeSummary').textContent = summaryText;
+      document.getElementById('outcomeStats').innerHTML = `
+        <div><div class="text-amber-300 font-bold">AIR VICTORIES</div><div class="text-lg font-bold text-white">${game.kills}</div></div>
+        <div><div class="text-amber-300 font-bold">TARGETS SMASHED</div><div class="text-lg font-bold text-white">${game.propsBroken}</div></div>
+        <div><div class="text-amber-300 font-bold">FLIGHT TIME</div><div class="text-lg font-bold text-white">${Math.floor(game.time)}s</div></div>
+      `;
+      const btnNext = document.getElementById('btnOutcomeNext');
+      btnNext.classList.toggle('hidden', !(victory && game.mode === 'campaign' && game.missionId < 6));
+      document.getElementById('outcomeModal').classList.remove('hidden');
+    }
+
+    /* =========================================================================
+       17. CAMERA RIG, TACTICAL HUD RETICLES & 2D TOP-DOWN HOUSE MINIMAP
+       ========================================================================= */
+    const camCurrentPos = new THREE.Vector3(-140, 145, -60);
+    const camLookTarget = new THREE.Vector3(-140, 134, -95);
+
+    function updateFlightCamera(dt) {
+      if (!player.mesh) return;
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(player.quat);
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(player.quat);
+
+      const dirMul = game.lookBack ? -1 : 1;
+      let backDist = 11.5, upDist = 3.8;
+      if (game.cameraMode === 1) { backDist = 2.4; upDist = 1.45; } // Close Hood / Canopy Cam
+      else if (game.cameraMode === 2) { backDist = 17.5; upDist = 5.6; } // Wide Cinematic
+
+      const desiredPos = player.pos.clone()
+        .addScaledVector(fwd, -backDist * dirMul)
+        .addScaledVector(up, upDist);
+
+      // Keep camera from clipping outside interior walls
+      const zId = getZoneId(player.pos);
+      if (zId !== 'garden' && zId !== 'window') {
+        desiredPos.x = THREE.MathUtils.clamp(desiredPos.x, -195, 195);
+        desiredPos.z = THREE.MathUtils.clamp(desiredPos.z, -155, 95);
+        if (player.pos.y >= 100 && zId !== 'stairTop') desiredPos.y = THREE.MathUtils.clamp(desiredPos.y, 104, 197);
+        else if (player.pos.y < 100 && zId !== 'stairBot') desiredPos.y = THREE.MathUtils.clamp(desiredPos.y, 4, 96);
+      }
+
+      camCurrentPos.lerp(desiredPos, game.cameraMode === 1 ? 1.0 : Math.min(1, 12 * dt));
+      const lookDest = player.pos.clone().addScaledVector(fwd, 28 * dirMul);
+      camLookTarget.lerp(lookDest, Math.min(1, 16 * dt));
+
+      camera.position.copy(camCurrentPos);
+      camera.up.lerp(up.clone().lerp(new THREE.Vector3(0, 1, 0), 0.68), Math.min(1, 10 * dt));
+      camera.lookAt(camLookTarget);
+    }
+
+    function projectToScreen(worldPos) {
+      const v = worldPos.clone().project(camera);
+      return {
+        x: (v.x * 0.5 + 0.5) * window.innerWidth,
+        y: (-v.y * 0.5 + 0.5) * window.innerHeight,
+        inFront: v.z < 1.0
+      };
+    }
+
+    function updateWeaponHud() {
+      const gunNames = ['TWIN PIN-MG', 'QUAD TRACER MG', 'SUPERHEATED CANNON'];
+      document.getElementById('hudGunName').textContent = gunNames[player.sprueTier - 1];
+      for (let i = 1; i <= 3; i++) {
+        const pip = document.getElementById(`spruePip${i}`);
+        pip.className = i <= player.sprueTier
+          ? 'w-3.5 h-3.5 rounded-sm bg-amber-400 border border-white/80 inline-block shadow'
+          : 'w-3.5 h-3.5 rounded-sm bg-slate-800 border border-white/25 inline-block';
+      }
+      for (let w = 0; w < 4; w++) {
+        document.getElementById(`ammo${w}`).textContent = player.ammo[w];
+      }
+      document.querySelectorAll('.wep-slot').forEach((btn, idx) => {
+        if (idx === player.selectedWep) {
+          btn.classList.add('border-amber-400', 'bg-amber-500/25');
+          btn.classList.remove('border-slate-600', 'bg-slate-900/70');
+        } else {
+          btn.classList.remove('border-amber-400', 'bg-amber-500/25');
+          btn.classList.add('border-slate-600', 'bg-slate-900/70');
+        }
+      });
+    }
+
+    function wingColor(hp) {
+      if (hp > 66) return '#4ade80';
+      if (hp > 33) return '#facc15';
+      return '#ef4444';
+    }
+
+    const minimapCtx = document.getElementById('minimapCanvas').getContext('2d');
+
+    function updateHudAndMinimap(dt) {
+      // 1. Flight Reticles (Mouse Aim Circle vs Nose Boresight)
+      const w = window.innerWidth, h = window.innerHeight;
+      const aimPx = (mouse.aimX * 0.5 + 0.5) * w;
+      const aimPy = (mouse.aimY * 0.5 + 0.5) * h;
+      document.getElementById('mouseAimGroup').setAttribute('transform', `translate(${aimPx}, ${aimPy})`);
+
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(player.quat);
+      const boreWorld = player.pos.clone().addScaledVector(fwd, 95);
+      const boreSc = projectToScreen(boreWorld);
+      const bx = boreSc.inFront ? boreSc.x : w / 2;
+      const by = boreSc.inFront ? boreSc.y : h / 2;
+      document.getElementById('boresightGroup').setAttribute('transform', `translate(${bx}, ${by})`);
+
+      const conn = document.getElementById('aimConnector');
+      conn.setAttribute('x1', bx); conn.setAttribute('y1', by);
+      conn.setAttribute('x2', aimPx); conn.setAttribute('y2', aimPy);
+
+      // Hit Marker Fade
+      if (game.hitMarkerTimer > 0) game.hitMarkerTimer -= dt;
+      const hm = document.getElementById('hitMarkerGroup');
+      hm.setAttribute('transform', `translate(${bx}, ${by})`);
+      hm.setAttribute('opacity', game.hitMarkerTimer > 0 ? '1' : '0');
+
+      // 2. Auto-select or display Target Box & Lead-Target Deflection Pip
+      if (!player.lockedTarget || player.lockedTarget.hp <= 0 || player.lockedTarget.alive === false) {
+        let nearest = null, bestD = Infinity;
+        aiPlanes.forEach(a => {
+          if (a.alive && a.team === 'axis') {
+            const d = a.pos.distanceToSquared(player.pos);
+            if (d < bestD) { bestD = d; nearest = a; }
+          }
+        });
+        player.lockedTarget = nearest;
+      }
+
+      const tgtBox = document.getElementById('targetBoxGroup');
+      const leadPip = document.getElementById('leadPipGroup');
+      const leadLine = document.getElementById('leadLine');
+
+      if (player.lockedTarget && player.alive) {
+        const t = player.lockedTarget;
+        const sc = projectToScreen(t.pos);
+        const dist = player.pos.distanceTo(t.pos);
+        if (sc.inFront && sc.x > 0 && sc.x < w && sc.y > 0 && sc.y < h) {
+          tgtBox.setAttribute('opacity', '1');
+          tgtBox.setAttribute('transform', `translate(${sc.x}, ${sc.y})`);
+          document.getElementById('targetLabel').textContent = `${t.name || 'TARGET'} ${Math.round(dist)}m`;
+
+          if (t.vel && dist < 190) {
+            const tFlight = dist / 195;
+            const leadWorld = t.pos.clone().addScaledVector(t.vel, tFlight);
+            const lSc = projectToScreen(leadWorld);
+            leadPip.setAttribute('opacity', '1');
+            leadPip.setAttribute('transform', `translate(${lSc.x}, ${lSc.y})`);
+            leadLine.setAttribute('opacity', '1');
+            leadLine.setAttribute('x1', sc.x); leadLine.setAttribute('y1', sc.y);
+            leadLine.setAttribute('x2', lSc.x); leadLine.setAttribute('y2', lSc.y);
+          } else {
+            leadPip.setAttribute('opacity', '0');
+            leadLine.setAttribute('opacity', '0');
+          }
+        } else {
+          tgtBox.setAttribute('opacity', '0');
+          leadPip.setAttribute('opacity', '0');
+          leadLine.setAttribute('opacity', '0');
+        }
+      } else {
+        tgtBox.setAttribute('opacity', '0');
+        leadPip.setAttribute('opacity', '0');
+        leadLine.setAttribute('opacity', '0');
+      }
+
+      // Off-screen Enemy Edge Pointers
+      const arrowsGroup = document.getElementById('edgeArrowsGroup');
+      let arrowsSvg = '';
+      aiPlanes.forEach(a => {
+        if (!a.alive || a.team !== 'axis') return;
+        const sc = projectToScreen(a.pos);
+        if (!sc.inFront || sc.x < 24 || sc.x > w - 24 || sc.y < 24 || sc.y > h - 24) {
+          let dx = sc.x - w / 2, dy = sc.y - h / 2;
+          if (!sc.inFront) { dx = -dx; dy = -dy; }
+          const ang = Math.atan2(dy, dx);
+          const pad = 42;
+          const ex = THREE.MathUtils.clamp(w / 2 + Math.cos(ang) * (w * 0.44), pad, w - pad);
+          const ey = THREE.MathUtils.clamp(h / 2 + Math.sin(ang) * (h * 0.42), pad, h - pad);
+          const deg = (ang * 180) / Math.PI;
+          const col = a.isBoss ? '#facc15' : '#ff5252';
+          arrowsSvg += `<polygon points="10,0 -7,-6 -4,0 -7,6" fill="${col}" transform="translate(${ex},${ey}) rotate(${deg})" />`;
+        }
+      });
+      arrowsGroup.innerHTML = arrowsSvg;
+
+      // 3. Gauges, Room Banner & Paper-Doll Integrity
+      document.getElementById('hudRoomBanner').textContent = getRoomDisplayName(player.pos);
+      const hpPct = Math.round((player.hp / player.maxHp) * 100);
+      document.getElementById('hudHpPct').textContent = `${hpPct}%`;
+      document.getElementById('dollFuselage').setAttribute('fill', wingColor(hpPct));
+      document.getElementById('dollTail').setAttribute('fill', wingColor(hpPct));
+      document.getElementById('dollLeftWing').setAttribute('fill', wingColor(player.leftWingHp));
+      document.getElementById('dollRightWing').setAttribute('fill', wingColor(player.rightWingHp));
+
+      document.getElementById('hudThrottleFill').style.width = `${Math.round(player.throttle * 100)}%`;
+      document.getElementById('hudBoostFill').style.width = `${Math.round((player.boost / player.maxBoost) * 100)}%`;
+      document.getElementById('hudSpeedText').textContent = `${Math.round(player.speed * 5.2)} MPH (1:72)`;
+      document.getElementById('hudAltText').textContent = `ALT ${(player.pos.y * 0.3).toFixed(1)}m`;
+      document.getElementById('hudPlaneName').textContent = AIRFRAMES[player.airframeIdx].name.toUpperCase();
+      document.getElementById('hudLivesText').textContent = game.mode === 'campaign' ? `SPARES: ${Math.max(0, player.spares)}` : 'SANDBOX';
+
+      if (bossPlane && bossPlane.alive) {
+        const bPct = Math.max(0, Math.round((bossPlane.hp / bossPlane.maxHp) * 100));
+        document.getElementById('bossHpText').textContent = `${bPct}%`;
+        document.getElementById('bossHpFill').style.width = `${bPct}%`;
+      }
+      if (supplyTruck) {
+        const sPct = Math.max(0, Math.round((supplyTruck.hp / supplyTruck.maxHp) * 100));
+        document.getElementById('escortHpText').textContent = `${sPct}%`;
+        document.getElementById('escortHpFill').style.width = `${sPct}%`;
+      }
+
+      // 4. Objective Checklist Text
+      renderObjectivesChecklist();
+
+      // 5. Live 2D Top-Down House & Garden Radar Minimap
+      drawMinimap();
+    }
+
+    function renderObjectivesChecklist() {
+      const list = document.getElementById('hudObjectivesList');
+      const title = document.getElementById('hudMissionTitle');
+      const enemiesLeft = aiPlanes.filter(a => a.team === 'axis' && a.alive).length;
+
+      if (game.mode === 'freeplay') {
+        title.textContent = game.freeplaySubmode === 'explore' ? 'FREE PLAY: OPEN HOUSE EXPLORATION' : 'FREE PLAY: DYNAMIC SKIRMISH';
+        if (game.freeplaySubmode === 'explore') {
+          list.innerHTML = `
+            <div>• Paint Decals Found: <b class="text-amber-300">${saveData.decalsFound.length} / 15</b></div>
+            <div>• Stunt Hoop Course: <b class="text-emerald-300">${game.stuntRingIndex} / 12</b></div>
+            <div>• Shoot Red Wall Switches to toggle gadgets</div>
+          `;
+        } else {
+          list.innerHTML = `
+            <div>• Air Victories Scored: <b class="text-amber-300">${game.kills}</b></div>
+            <div>• Active Bandits: <b class="text-rose-300">${enemiesLeft}</b></div>
+            <div>• Land on Attic Workbench to swap planes</div>
+          `;
+        }
+        return;
+      }
+
+      const id = game.missionId;
+      const m = MISSIONS.find(x => x.id === id);
+      title.textContent = `LEVEL ${id}: ${m.title.toUpperCase()}`;
+      const row = (done, txt) => `<div class="${done ? 'text-emerald-300 line-through opacity-75' : 'text-amber-50'}">${done ? '✔' : '◈'} ${txt}</div>`;
+
+      if (id === 1) {
+        const rDone = rings.filter(r => r.cleared).length;
+        const dLeft = destructibleProps.filter(d => d.type === 'drone').length;
+        list.innerHTML =
+          row(rDone === 5, `Calibration Rings (${rDone}/5)`) +
+          row(dLeft === 0, `Shatter Balsa Drones (${5 - dLeft}/5)`) +
+          row(enemiesLeft === 0, `Repel Stair Scouts (${enemiesLeft} left)`);
+      } else if (id === 2) {
+        list.innerHTML =
+          row(supplyTruck && supplyTruck.done, `Escort Supply Truck Across Table`) +
+          row(enemiesLeft === 0, `Splash Axis Dive-Bombers (${enemiesLeft} left)`);
+      } else if (id === 3) {
+        const radLeft = destructibleProps.filter(d => d.type === 'radar').length;
+        list.innerHTML =
+          row(radLeft === 0, `Destroy Toy-Block Radars (${3 - radLeft}/3)`) +
+          row(enemiesLeft === 0, `Defeat Bedroom Ace Patrol (${enemiesLeft} left)`);
+      } else if (id === 4) {
+        const cLeft = trainFlakCars.filter(c => c.alive).length;
+        list.innerHTML =
+          row(cLeft === 0, `Destroy Train Flak Cars (${4 - cLeft}/4)`) +
+          row(false, `Before 4 Carpet Laps (Lap ${Math.min(4, game.trainLaps + 1)}/4)`);
+      } else if (id === 5) {
+        const gLeft = groundAA.filter(g => g.alive).length;
+        list.innerHTML =
+          row(player.pos.x > 200, `Fly Out Open Kitchen Window`) +
+          row(gLeft === 0, `Destroy Gnome AA Batteries (${4 - gLeft}/4)`) +
+          row(enemiesLeft === 0, `Clear Garden Airspace (${enemiesLeft} left)`);
+      } else if (id === 6) {
+        const crLeft = destructibleProps.filter(d => d.type === 'crate').length;
+        const bDead = !bossPlane || !bossPlane.alive;
+        list.innerHTML =
+          row(crLeft === 0, `Smash Patio Supply Crates (${3 - crLeft}/3)`) +
+          row(bDead, `Defeat Boss "Der Kleber-König"`);
+      }
+    }
+
+    function drawMinimap() {
+      const ctx = minimapCtx;
+      const cw = 176, ch = 148;
+      ctx.clearRect(0, 0, cw, ch);
+
+      // World X [-210, 575] -> [6, 170], World Z [-210, 170] -> [8, 140]
+      const mx = (wx) => 6 + ((wx + 210) / 785) * 164;
+      const mz = (wz) => 8 + ((wz + 210) / 380) * 132;
+
+      const upper = player.pos.y >= 100 && player.pos.x <= 202;
+      document.getElementById('minimapFloorLabel').textContent =
+        player.pos.x > 202 ? 'BACKYARD GARDEN' : (upper ? 'UPPER FLOOR' : 'GROUND FLOOR');
+
+      // Garden Zone
+      ctx.fillStyle = 'rgba(42, 85, 36, 0.45)';
+      ctx.fillRect(mx(200), mz(-205), mx(568) - mx(200), mz(165) - mz(-205));
+      // Glasshouse outline
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
+      ctx.strokeRect(mx(407), mz(-112), mx(503) - mx(407), mz(-38) - mz(-112));
+
+      // House Footprint
+      ctx.fillStyle = upper ? 'rgba(65, 52, 38, 0.65)' : 'rgba(38, 52, 68, 0.65)';
+      ctx.fillRect(mx(-200), mz(-160), mx(200) - mx(-200), mz(100) - mz(-160));
+      ctx.strokeStyle = '#d4a743';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(mx(-200), mz(-160), mx(200) - mx(-200), mz(100) - mz(-160));
+
+      // Partition Wall X = -10 & Stairwell Shaft
+      ctx.beginPath();
+      ctx.moveTo(mx(-10), mz(-160));
+      ctx.lineTo(mx(-10), mz(100));
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+      ctx.strokeRect(mx(-65), mz(10), mx(5) - mx(-65), mz(95) - mz(10));
+
+      // Allied Attic Workbench Pad
+      ctx.fillStyle = '#22c55e';
+      ctx.fillRect(mx(-170), mz(-99), 14, 8);
+
+      // Rings & Objective Props
+      ctx.fillStyle = '#facc15';
+      rings.forEach(r => { if (!r.cleared) ctx.fillRect(mx(r.pos.x) - 2, mz(r.pos.z) - 2, 4, 4); });
+      destructibleProps.forEach(d => {
+        if (d.isObjective) ctx.fillRect(mx(d.pos.x) - 2, mz(d.pos.z) - 2, 4, 4);
+      });
+      trainFlakCars.forEach(c => {
+        if (c.alive) { ctx.fillStyle = '#fb923c'; ctx.fillRect(mx(c.pos.x) - 2, mz(c.pos.z) - 2, 4, 4); }
+      });
+      groundAA.forEach(g => {
+        if (g.alive) { ctx.fillStyle = '#f97316'; ctx.fillRect(mx(g.pos.x) - 2, mz(g.pos.z) - 2, 4, 4); }
+      });
+
+      // Glue Tubes
+      ctx.fillStyle = '#22d3ee';
+      pickups.forEach(p => {
+        if (p.active && p.type === 'glue') {
+          ctx.beginPath(); ctx.arc(mx(p.pos.x), mz(p.pos.z), 2.2, 0, Math.PI * 2); ctx.fill();
+        }
+      });
+
+      // AI Aircraft Dots
+      aiPlanes.forEach(a => {
+        if (!a.alive) return;
+        ctx.fillStyle = a.team === 'allied' ? '#60a5fa' : (a.isBoss ? '#fde047' : '#ef4444');
+        ctx.beginPath();
+        ctx.arc(mx(a.pos.x), mz(a.pos.z), a.isBoss ? 4.2 : 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      // Player Directional Arrow
+      const px = mx(player.pos.x), pz = mz(player.pos.z);
+      const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(player.quat);
+      const ang = Math.atan2(fwd.z, fwd.x);
+      ctx.save();
+      ctx.translate(px, pz);
+      ctx.rotate(ang);
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(5.5, 0);
+      ctx.lineTo(-4, -3.5);
+      ctx.lineTo(-2.5, 0);
+      ctx.lineTo(-4, 3.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    /* =========================================================================
+       18. HANGAR MENU UI, MISSION CARDS, LIVERIES & WORKBENCH SWAP
+       ========================================================================= */
+    let selectedMissionCard = 1;
+
+    function renderHangarUI() {
+      // Decal & Stars Counters
+      document.getElementById('decalCounterBadge').textContent = `DECALS: ${saveData.decalsFound.length} / 15`;
+      const totalStars = Object.values(saveData.stars).reduce((a, b) => a + b, 0);
+      document.getElementById('campaignStarsTotal').textContent = `STARS: ${totalStars} / 18 ★`;
+
+      // 1. Airframe Cards
+      const afBox = document.getElementById('airframeCards');
+      afBox.innerHTML = '';
+      AIRFRAMES.forEach((af, idx) => {
+        const sel = idx === player.airframeIdx;
+        const div = document.createElement('div');
+        div.className = `rounded-xl p-2.5 border-2 border-amber-400/30 bg-slate-800/75 cursor-pointer transition ${sel ? 'card-selected' : 'hover:border-amber-300/60'}`;
+        div.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="font-
